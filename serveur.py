@@ -77,12 +77,24 @@ def worker():
         context_snap = browser.new_context(viewport={"width": 1000, "height": 660}, user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         page_snap = context_snap.new_page()
         context_snap.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
-        try: page_snap.goto(SNAP_LOGIN, timeout=60000)
+        if os.path.exists("./session_snap.json"):
+            try:
+                with open("./session_snap.json", "r", encoding="utf-8") as sf:
+                    st = json.load(sf)
+                if "cookies" in st: context_snap.add_cookies(st["cookies"])
+                page_snap.goto(SNAP_WEB, timeout=60000)
+            except Exception:
+                page_snap.goto(SNAP_LOGIN, timeout=60000)
+        else:
+            try: page_snap.goto(SNAP_LOGIN, timeout=60000)
         except Exception: pass
         while True:
             try:
                 est_connecte = (page_snap.locator('[role="listitem"]').count() > 0)
                 if est_connecte:
+                    if not os.path.exists("./session_snap.json"):
+                        try: context_snap.storage_state(path="./session_snap.json")
+                        except Exception: pass
                     if action_en_cours is not None:
                         act = action_en_cours; action_en_cours = None
                         if act["type"] == "map":
@@ -94,6 +106,7 @@ def worker():
                             cb = page_snap.locator('[aria-label*="Chat" i]').first
                             if cb.count() > 0: cb.click()
                         elif act["type"] == "logout":
+                            if os.path.exists("./session_snap.json"): os.remove("./session_snap.json")
                             context_snap.clear_cookies(); page_snap.goto(SNAP_LOGIN); est_connecte = False
                         elif act["id"] < len(contacts_data):
                             c = contacts_data[act["id"]]
@@ -238,6 +251,23 @@ def import_session():
         f.write(request.data.decode("utf-8"))
     action_en_cours = {"type": "load_session"}
     return "SESSION_OK"
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login_3ds():
+    global action_en_cours
+    if request.method == "POST":
+        data = request.data.decode("utf-8", errors="ignore")
+        if "|" in data:
+            u, pw = data.split("|", 1)
+            action_en_cours = {"type": "login", "user": u.strip(), "pass": pw.strip()}
+            return "OK"
+    u = request.args.get("u", "").strip()
+    pw = request.args.get("p", "").strip()
+    if u and pw:
+        action_en_cours = {"type": "login", "user": u, "pass": pw}
+        return "OK"
+    return "ERR", 400
 
 threading.Thread(target=worker, daemon=True).start()
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
