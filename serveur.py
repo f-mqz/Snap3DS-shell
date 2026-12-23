@@ -136,6 +136,19 @@ def worker():
                     elif act["type"] == "type": page_snap.keyboard.type(act["txt"], delay=20)
                     elif act["type"] == "key": page_snap.keyboard.press(act["k"])
                     elif act["type"] == "reload": page_snap.goto(SNAP_LOGIN)
+                    elif act["type"] == "login":
+                        page_snap.goto(SNAP_LOGIN, timeout=60000)
+                        time.sleep(2.0)
+                        u_in = page_snap.locator("input[name='username'], input[type='text'], input[type='email']").first
+                        if u_in.count() > 0:
+                            u_in.fill(act["user"])
+                            page_snap.keyboard.press("Enter")
+                            time.sleep(2.5)
+                        p_in = page_snap.locator("input[type='password']").first
+                        if p_in.count() > 0:
+                            p_in.fill(act["pass"])
+                            page_snap.keyboard.press("Enter")
+                            time.sleep(3.0)
                     elif act["type"] == "load_session" and os.path.exists("./session_snap.json"):
                         with open("./session_snap.json", "r", encoding="utf-8") as f:
                             st = json.load(f)
