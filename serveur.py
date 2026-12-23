@@ -177,10 +177,34 @@ def worker():
                                 etat_login = "Bloque par Captcha Snapchat"
                             elif "incorrect" in txt_page or "wrong" in txt_page or "introuvable" in txt_page:
                                 etat_login = "Identifiant ou mdp incorrect"
-                            elif "code" in txt_page or "verification" in txt_page or "two-factor" in txt_page:
-                                etat_login = "Double auth (2FA) demandee"
+                            elif "code" in txt_page or "verification" in txt_page or "two-factor" in txt_page or "approuvez" in txt_page:
+                                for em_txt in ["e-mail", "email", "adresse mail", "autre methode", "another way"]:
+                                    try:
+                                        eb = page_snap.locator(f"button:has-text('{em_txt}'), a:has-text('{em_txt}')").first
+                                        if eb.count() > 0 and eb.is_visible():
+                                            eb.click()
+                                            time.sleep(2.0)
+                                            break
+                                    except Exception:
+                                        pass
+                                etat_login = "Code 2FA envoye ! Entrez-le sur 3DS"
                             else:
                                 etat_login = "En attente validation Snap..."
+                    elif act["type"] == "code_2fa":
+                        etat_login = "Verification du code..."
+                        c_in = page_snap.locator("input[type='text'], input[type='tel'], input[type='number'], input[name*='code' i]").first
+                        if c_in.count() > 0:
+                            c_in.fill(act["code"])
+                            time.sleep(0.5)
+                            page_snap.keyboard.press("Enter")
+                            time.sleep(4.0)
+                        if "https://snapchat.com" not in page_snap.url:
+                            try: page_snap.goto(SNAP_WEB, timeout=25000); time.sleep(2.5)
+                            except Exception: pass
+                        if page_snap.locator('[role="listitem"]').count() > 0:
+                            etat_login = "Connecte !"
+                        else:
+                            etat_login = "Code invalide ou expire"
                     elif act["type"] == "load_session" and os.path.exists("./session_snap.json"):
                         with open("./session_snap.json", "r", encoding="utf-8") as f:
                             st = json.load(f)
@@ -290,6 +314,16 @@ def login_3ds():
         action_en_cours = {"type": "login", "user": u, "pass": pw}
         return "OK", 200
     return f"BAD_REQ(len={len(raw)})", 400
+
+@app.route("/verify_code", methods=["GET", "POST"])
+def verify_code():
+    global action_en_cours, etat_login
+    cd = (request.get_data(as_text=True) or request.args.get("c", "")).strip()
+    if cd:
+        etat_login = "Code recu, validation..."
+        action_en_cours = {"type": "code_2fa", "code": cd}
+        return "OK", 200
+    return "ERR", 400
 
 @app.route("/login_status")
 def login_status():
