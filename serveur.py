@@ -1,4 +1,4 @@
-import os, time, threading, unicodedata, textwrap, qrcode
+import os, json, time, threading, unicodedata, textwrap, qrcode
 from io import BytesIO
 from flask import Flask, request, Response
 from PIL import Image
@@ -6,12 +6,14 @@ from playwright.sync_api import sync_playwright
 
 app = Flask(__name__)
 page_snap = None
+context_snap = None
 contacts_data = []
 action_en_cours = None
 chat_ouvert_id = -1
 est_connecte = False
 map_bytes_3ds = None
 dernier_chat_texte = "  Appuie sur [A] pour ouvrir la discussion."
+statut_login = "En attente de connexion..."
 PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://" + "snap3ds-shell" + ".onrender.com")
 
 def nettoyer_lettres(txt, fallback=""):
@@ -62,10 +64,15 @@ def lire_messages_actuels():
     return "\n".join(lignes[-50:]) if lignes else "  Aucun message texte recent."
 
 def lancer_snapchat():
-    global page_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds
+    global page_snap, context_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds
     with sync_playwright() as p:
-        browser = p.chromium.launch_persistent_context(user_data_dir="./session_snap", headless=("RENDER" in os.environ), viewport={"width": 1280, "height": 800})
-        page_snap = browser.pages[0]
+        context_snap = p.chromium.launch_persistent_context(
+            user_data_dir="./session_snap",
+            headless=("RENDER" in os.environ),
+            viewport={"width": 1280, "height": 800},
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        )
+        page_snap = context_snap.pages[0]
         page_snap.goto("https://snapchat.com")
         while True:
             try:
@@ -78,7 +85,7 @@ def lancer_snapchat():
                             shot = page_snap.screenshot(clip={"x": 360, "y": 80, "width": 880, "height": 680})
                             map_bytes_3ds = image_vers_3ds(Image.open(BytesIO(shot)), 200, 140)
                         elif act["type"] == "logout":
-                            page_snap.context.clear_cookies()
+                            context_snap.clear_cookies()
                             page_snap.goto("https://snapchat.com")
                             est_connecte = False
                         elif act["id"] < len(contacts_data):
@@ -133,6 +140,12 @@ def qr_grid():
     mat = qr.get_matrix()
     return f"{len(mat)}\n" + "\n".join("".join("1" if c else "0" for c in r) for r in mat)
 
+@app.route("/screen_debug")
+def screen_debug():
+    if page_snap:
+        return Response(page_snap.screenshot(), mimetype="image/png")
+    return "Pas pret", 503
+
 @app.route("/map_img")
 def get_map_img():
     global action_en_cours
@@ -149,44 +162,74 @@ def do_logout():
 
 @app.route("/connect_tel")
 def connect_tel():
-    return '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="background:#FFFC00;font-family:sans-serif;text-align:center;padding:30px;"><h2>Snap3DS</h2><form action="/do_login" method="POST"><input name="user" placeholder="Pseudo ou Email" style="padding:12px;width:85%;margin:6px;"><br><input name="pwd" type="password" placeholder="Mot de passe" style="padding:12px;width:85%;margin:6px;"><br><button type="submit" style="background:#000;color:#FFFC00;padding:14px 28px;border-radius:25px;margin-top:12px;font-weight:bold;">Connecter ma 2DS</button></form></body></html>'
+    return '''<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+    <body style="background:#FFFC00;font-family:sans-serif;text-align:center;padding:20px;">
+    <h2>Snap3DS - Connexion</h2>
+    <p><b>Methode 1 (Recommandee - Sans blocage) :</b><br>Colle tes cookies exportes depuis Snapchat Web (extension Cookie-Editor sur Chrome/Edge) :</p>
+    <form action="/do_cookies" method="POST">
+    <textarea name="cookies" rows="4" placeholder='[{"name":"sc-a-session",...}]' style="width:90%;border-radius:10px;padding:8px;"></textarea><br>
+    <button type="submit" style="background:#000;color:#FFFC00;padding:12px 24px;border-radius:20px;margin-top:8px;font-weight:bold;">Connecter via Cookies</button>
+    </form>
+    <hr style="margin:20px 0;">
+    <p><b>Methode 2 (Identifiants) :</b></p>
+    <form action="/do_login" method="POST">
+    <input name="user" placeholder="Pseudo ou Email" style="padding:10px;width:85%;margin:5px;"><br>
+    <input name="pwd" type="password" placeholder="Mot de passe" style="padding:10px;width:85%;margin:5px;"><br>
+    <button type="submit" style="background:#0FADFF;color:#fff;border:none;padding:12px 24px;border-radius:20px;margin-top:8px;font-weight:bold;">Tester Connexion Directe</button>
+    </form>
+    <p style="margin-top:15px;"><a href="/screen_debug" target="_blank">Voir ce que voit le serveur (Capture)</a></p>
+    </body></html>'''
 
+@app.route("/do_cookies", methods=["POST"])
+def do_cookies():
+    global context_snap, page_snap
+    raw = request.form.get("cookies", "").strip()
+    if context_snap and raw:
+        try:
+            ck_list = json.loads(raw)
+            clean_ck = []
+            for c in ck_list:
+                item = {"name": c["name"], "value": c["value"], "domain": c.get("domain", ".snapchat.com"), "path": c.get("path", "/")}
+                if "secure" in c: item["secure"] = bool(c["secure"])
+                clean_ck.append(item)
+Utilisez le code avec précaution.
+context_snap.add_cookies(clean_ck)
+page_snap.goto("snapchat.com")
+return "Cookies injectes ! Regarde l'ecran de ta 2DS dans 5 secondes."
+except Exception as e:
+return f"Erreur format JSON : {e}"
+return "Aucun cookie recu."
 @app.route("/do_login", methods=["POST"])
 def do_login():
-    global page_snap
-    u, p = request.form.get("user", ""), request.form.get("pwd", "")
-    if page_snap and u and p:
-        try:
-            page_snap.goto("https://snapchat.com")
-            time.sleep(2)
-            page_snap.locator('input[name="accountIdentifier"], input[type="text"]').first.fill(u)
-            page_snap.keyboard.press("Enter")
-            time.sleep(2)
-            page_snap.locator('input[type="password"]').first.fill(p)
-            page_snap.keyboard.press("Enter")
-        except Exception:
-            pass
-    return "Identifiants envoyes ! Regarde ta 2DS."
-
+global page_snap
+u, p = request.form.get("user", ""), request.form.get("pwd", "")
+if page_snap and u and p:
+try:
+page_snap.goto("snapchat.com")
+time.sleep(2)
+page_snap.locator('input[name="accountIdentifier"], input[type="text"]').first.fill(u)
+page_snap.keyboard.press("Enter")
+time.sleep(2)
+page_snap.locator('input[type="password"]').first.fill(p)
+page_snap.keyboard.press("Enter")
+except Exception:
+pass
+return "Identifiants envoyes ! Clique ici pour voir l'ecran du serveur (captcha ou validation)."
 @app.route("/amis")
 def get_amis(): return "\n".join([f"{c['nonLu']}|{c['nom']}" for c in contacts_data]) if contacts_data else "0|Chargement..."
-
 @app.route("/chat_live")
 def get_chat_live(): return dernier_chat_texte
-
 @app.route("/ouvrir")
 def ouvrir_chat():
-    global action_en_cours, dernier_chat_texte
-    action_en_cours = {"type": "ouvrir", "id": int(request.args.get("id", "0"))}
-    time.sleep(1.2)
-    return dernier_chat_texte
-
+global action_en_cours, dernier_chat_texte
+action_en_cours = {"type": "ouvrir", "id": int(request.args.get("id", "0"))}
+time.sleep(1.2)
+return dernier_chat_texte
 @app.route("/envoyer", methods=["POST"])
 def envoyer_msg():
-    global action_en_cours
-    action_en_cours = {"type": "envoyer", "id": int(request.args.get("id", "0")), "msg": request.data.decode("utf-8", errors="ignore").strip()}
-    time.sleep(1.4)
-    return "OK"
-
+global action_en_cours
+action_en_cours = {"type": "envoyer", "id": int(request.args.get("id", "0")), "msg": request.data.decode("utf-8", errors="ignore").strip()}
+time.sleep(1.4)
+return "OK"
 threading.Thread(target=lancer_snapchat, daemon=True).start()
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
