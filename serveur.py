@@ -8,6 +8,7 @@ app = Flask(__name__)
 page_snap, context_snap, contacts_data, action_en_cours, map_bytes_3ds = None, None, [], None, None
 chat_ouvert_id, est_connecte = -1, False
 dernier_chat_texte = "  Appuie sur [A] pour ouvrir la discussion."
+etat_login = "En attente de connexion..."
 
 P = "ht" + "tps://"
 SNAP_WEB = P + "web" + "." + "snapchat" + "." + "com"
@@ -69,7 +70,7 @@ def lire_msgs():
     return "\n".join(lignes[-50:]) if lignes else "  Aucun message texte recent."
 
 def worker():
-    global page_snap, context_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds
+    global page_snap, context_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds, etat_login
     time.sleep(3)
     os.makedirs("./uploads", exist_ok=True)
     with sync_playwright() as p:
@@ -150,18 +151,36 @@ def worker():
                     elif act["type"] == "key": page_snap.keyboard.press(act["k"])
                     elif act["type"] == "reload": page_snap.goto(SNAP_LOGIN)
                     elif act["type"] == "login":
+                        etat_login = "Ouverture page Snapchat..."
                         page_snap.goto(SNAP_LOGIN, timeout=60000)
-                        time.sleep(2.0)
-                        u_in = page_snap.locator("input[name='username'], input[type='text'], input[type='email']").first
+                        time.sleep(2.5)
+                        u_in = page_snap.locator("input[name='username'], input[name='accountIdentifier'], input[type='text'], input[type='email']").first
                         if u_in.count() > 0:
+                            etat_login = "Saisie identifiant..."
                             u_in.fill(act["user"])
-                            page_snap.keyboard.press("Enter")
-                            time.sleep(2.5)
-                        p_in = page_snap.locator("input[type='password']").first
-                        if p_in.count() > 0:
-                            p_in.fill(act["pass"])
+                            time.sleep(0.5)
                             page_snap.keyboard.press("Enter")
                             time.sleep(3.0)
+                        p_in = page_snap.locator("input[type='password']").first
+                        if p_in.count() > 0:
+                            etat_login = "Saisie mot de passe..."
+                            p_in.fill(act["pass"])
+                            time.sleep(0.5)
+                            page_snap.keyboard.press("Enter")
+                            etat_login = "Validation en cours..."
+                            time.sleep(4.0)
+                        if page_snap.locator('[role="listitem"]').count() > 0:
+                            etat_login = "Connecte !"
+                        else:
+                            txt_page = (page_snap.inner_text("body") or "").lower()
+                            if "captcha" in txt_page or "robot" in txt_page or "puzzle" in txt_page:
+                                etat_login = "Bloque par Captcha Snapchat"
+                            elif "incorrect" in txt_page or "wrong" in txt_page or "introuvable" in txt_page:
+                                etat_login = "Identifiant ou mdp incorrect"
+                            elif "code" in txt_page or "verification" in txt_page or "two-factor" in txt_page:
+                                etat_login = "Double auth (2FA) demandee"
+                            else:
+                                etat_login = "En attente validation Snap..."
                     elif act["type"] == "load_session" and os.path.exists("./session_snap.json"):
                         with open("./session_snap.json", "r", encoding="utf-8") as f:
                             st = json.load(f)
@@ -255,19 +274,27 @@ def import_session():
 
 @app.route("/login", methods=["GET", "POST"])
 def login_3ds():
-    global action_en_cours
+    global action_en_cours, etat_login
+    u, pw = "", ""
     if request.method == "POST":
-        data = request.data.decode("utf-8", errors="ignore")
-        if "|" in data:
-            u, pw = data.split("|", 1)
-            action_en_cours = {"type": "login", "user": u.strip(), "pass": pw.strip()}
-            return "OK"
-    u = request.args.get("u", "").strip()
-    pw = request.args.get("p", "").strip()
-    if u and pw:
+        raw = request.data.decode("utf-8", errors="ignore").strip()
+        if "\n" in raw:
+            u, pw = raw.split("\n", 1)
+        elif "|" in raw:
+            u, pw = raw.split("|", 1)
+    if not u or not pw:
+        u = request.args.get("u", "")
+        pw = request.args.get("p", "")
+    u, pw = u.strip(), pw.strip()
+    if len(u) > 0 and len(pw) > 0:
+        etat_login = "Identifiants recus..."
         action_en_cours = {"type": "login", "user": u, "pass": pw}
-        return "OK"
-    return "ERR", 400
+        return "OK", 200
+    return "CHAMPS_VIDES", 400
+
+@app.route("/login_status")
+def login_status():
+    return etat_login
 
 threading.Thread(target=worker, daemon=True).start()
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
