@@ -66,49 +66,42 @@ def worker():
     global page_snap, context_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds
     os.makedirs("./uploads", exist_ok=True)
     with sync_playwright() as p:
-        context_snap = p.chromium.launch_persistent_context(user_data_dir="./session_snap", headless=("RENDER" in os.environ), viewport={"width": 1280, "height": 800}, permissions=["camera", "microphone", "geolocation"], user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        context_snap = p.chromium.launch_persistent_context(
+            user_data_dir="./session_snap",
+            headless=True,
+            viewport={"width": 1024, "height": 680},
+            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--disable-software-rasterizer", "--no-zygote", "--single-process"],
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        )
         page_snap = context_snap.pages[0]
-        page_snap.goto(SNAP_WEB)
+        try: page_snap.goto(SNAP_WEB, timeout=60000)
+        except Exception: pass
         while True:
             try:
                 est_connecte = (page_snap.locator('[role="listitem"]').count() > 0)
                 if est_connecte:
                     if action_en_cours is not None:
-                        act = action_en_cours
-                        action_en_cours = None
+                        act = action_en_cours; action_en_cours = None
                         if act["type"] == "map":
                             mb = page_snap.locator('[aria-label*="Carte" i], [aria-label*="Map" i]').first
                             if mb.count() > 0: mb.click()
-                            else: page_snap.mouse.click(65, 765)
                             time.sleep(2.0)
-                            shot = page_snap.screenshot(clip={"x": 360, "y": 60, "width": 900, "height": 700})
+                            shot = page_snap.screenshot(clip={"x": 300, "y": 50, "width": 700, "height": 580})
                             map_bytes_3ds = img_3ds(Image.open(BytesIO(shot)), 200, 140)
                             cb = page_snap.locator('[aria-label*="Chat" i]').first
                             if cb.count() > 0: cb.click()
-                            else: page_snap.mouse.click(145, 765)
                         elif act["type"] == "logout":
-                            context_snap.clear_cookies()
-                            page_snap.goto(SNAP_LOGIN)
-                            est_connecte = False
+                            context_snap.clear_cookies(); page_snap.goto(SNAP_LOGIN); est_connecte = False
                         elif act["id"] < len(contacts_data):
                             c = contacts_data[act["id"]]
-                            if chat_ouvert_id != act["id"]:
-                                page_snap.mouse.click(c['x'], c['y'])
-                                chat_ouvert_id = act["id"]
-                                time.sleep(0.9)
+                            if chat_ouvert_id != act["id"]: page_snap.mouse.click(c['x'], c['y']); chat_ouvert_id = act["id"]; time.sleep(0.9)
                             if act["type"] == "envoyer":
                                 z = page_snap.locator('[role="textbox"], [contenteditable="true"], textarea').last
                                 if z.count() > 0: z.click(force=True)
-                                time.sleep(0.2)
-                                page_snap.keyboard.type(act["msg"], delay=15)
-                                page_snap.keyboard.press("Enter")
-                                time.sleep(0.6)
+                                page_snap.keyboard.type(act["msg"], delay=15); page_snap.keyboard.press("Enter"); time.sleep(0.6)
                             elif act["type"] == "upload":
                                 inp = page_snap.locator('input[type="file"]').first
-                                if inp.count() > 0:
-                                    inp.set_input_files(act["filepath"])
-                                    time.sleep(1.5)
-                                    page_snap.keyboard.press("Enter")
+                                if inp.count() > 0: inp.set_input_files(act["filepath"]); time.sleep(1.5); page_snap.keyboard.press("Enter")
                             elif act["type"] == "call_audio":
                                 btn = page_snap.locator('[aria-label*="Appel" i], [aria-label*="Call" i]').first
                                 if btn.count() > 0: btn.click()
@@ -119,7 +112,7 @@ def worker():
                             const res = [], vus = new Set();
                             document.querySelectorAll('[role="listitem"], [role="button"]').forEach(el => {
                                 const r = el.getBoundingClientRect();
-                                if (r.left < 360 && r.width > 150 && r.top > 130 && r.top < 780 && r.height > 38 && r.height < 95) {
+                                if (r.left < 360 && r.width > 150 && r.top > 100 && r.top < 660 && r.height > 36 && r.height < 95) {
                                     const txt = el.innerText || '';
                                     const l = txt.split('\\n').map(s => s.trim()).filter(s => s.length > 0 && s !== 'Rechercher');
                                     if (l.length > 0 && !vus.has(Math.round(r.top / 10))) {
@@ -132,89 +125,47 @@ def worker():
                             return res.slice(0, 7);
                         }''')
                         if items:
-                            for i, it in enumerate(items):
-                                it['nom'] = nettoyer(it['nom'], f"Ami {i+1}")[:18]
-                                it['sub'] = nettoyer(it['sub'], "Appuie pour lire")[:24]
+                            for i, it in enumerate(items): it['nom'] = nettoyer(it['nom'], f"Ami {i+1}")[:18]; it['sub'] = nettoyer(it['sub'], "Appuie pour lire")[:24]
                             contacts_data = items
                 elif action_en_cours is not None:
-                    act = action_en_cours
-                    action_en_cours = None
+                    act = action_en_cours; action_en_cours = None
                     if act["type"] == "click": page_snap.mouse.click(act["x"], act["y"])
                     elif act["type"] == "type": page_snap.keyboard.type(act["txt"], delay=20); page_snap.keyboard.press("Enter")
                     elif act["type"] == "reload": page_snap.goto(SNAP_LOGIN)
-            except Exception:
-                pass
-            time.sleep(0.5)
+            except Exception: pass
+            time.sleep(0.6)
 
 @app.route("/")
-def home(): return "Snap3DS Cloud v4.3 Actif !"
+def home(): return "Snap3DS Cloud Low-RAM OK"
 
 @app.route("/auth_status")
 def auth_status(): return "1" if est_connecte else "0"
 
 @app.route("/qr_grid")
 def qr_grid():
-    qr = qrcode.QRCode(border=1)
-    qr.add_data(PUBLIC_URL + "/connect_tel")
-    qr.make(fit=True)
-    mat = qr.get_matrix()
+    qr = qrcode.QRCode(border=1); qr.add_data(PUBLIC_URL + "/connect_tel"); qr.make(fit=True); mat = qr.get_matrix()
     return f"{len(mat)}\n" + "\n".join("".join("1" if c else "0" for c in r) for r in mat)
 
 @app.route("/screen_debug")
 def screen_debug():
-    return Response(page_snap.screenshot(), mimetype="image/png") if page_snap else ("Attente", 503)
+    try: return Response(page_snap.screenshot(type="jpeg", quality=60), mimetype="image/jpeg") if page_snap else ("Attente...", 503)
+    except Exception: return ("Chargement...", 503)
 
 @app.route("/remote_click")
 def remote_click():
-    global action_en_cours
-    action_en_cours = {"type": "click", "x": int(request.args.get("x", 0)), "y": int(request.args.get("y", 0))}
-    time.sleep(0.8)
-    return "OK"
+    global action_en_cours; action_en_cours = {"type": "click", "x": int(request.args.get("x", 0)), "y": int(request.args.get("y", 0))}; time.sleep(0.7); return "OK"
 
 @app.route("/remote_type", methods=["POST"])
 def remote_type():
-    global action_en_cours
-    action_en_cours = {"type": "type", "txt": request.form.get("txt", "")}
-    time.sleep(0.8)
-    return "OK"
+    global action_en_cours; action_en_cours = {"type": "type", "txt": request.form.get("txt", "")}; time.sleep(0.7); return "OK"
 
 @app.route("/remote_reload")
 def remote_reload():
-    global action_en_cours
-    action_en_cours = {"type": "reload"}
-    time.sleep(1.5)
-    return "OK"
+    global action_en_cours; action_en_cours = {"type": "reload"}; time.sleep(1.2); return "OK"
 
 @app.route("/connect_tel")
 def connect_tel():
-    return '''<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snap3DS</title>
-    <style>
-    body{margin:0;background:#FFFC00;font-family:-apple-system,sans-serif;color:#16161A;text-align:center;padding:14px;}
-    .card{background:#fff;border-radius:22px;padding:14px;max-width:440px;margin:10px auto;box-shadow:0 8px 20px rgba(0,0,0,0.08);}
-    img{width:100%;border-radius:12px;border:2px solid #16161A;cursor:crosshair;}
-    input{width:64%;padding:11px;border-radius:14px;border:1.5px solid #ddd;font-size:14px;}
-    button{background:#16161A;color:#FFFC00;border:none;padding:11px 16px;border-radius:18px;font-weight:bold;cursor:pointer;font-size:13px;}
-    .row{display:flex;gap:8px;justify-content:center;margin-top:10px;}
-    </style></head><body>
-    <h2 style="margin:6px 0;">👻 Snap3DS • Connexion Directe</h2>
-    <div class="card">
-      <p style="font-size:13px;margin:0 0 8px;">Touche un champ sur l'ecran ci-dessous puis tape ton texte :</p>
-      <img id="scr" src="/screen_debug" onclick="clk(event)">
-      <form onsubmit="snd(event)" style="margin-top:10px;">
-        <input id="tx" placeholder="Identifiant ou mot de passe...">
-        <button type="submit">Valider ↵</button>
-      </form>
-      <div class="row">
-        <button style="background:#0FADFF;color:#fff;" onclick="raf()">🔄 Actualiser l'ecran</button>
-        <button style="background:#F23C57;color:#fff;" onclick="fetch('/remote_reload').then(raf)">Page Login</button>
-      </div>
-    </div>
-    <script>
-    function raf(){document.getElementById('scr').src='/screen_debug?t='+Date.now();}
-    setInterval(raf, 3500);
-    function clk(e){const r=e.target.getBoundingClientRect();const x=Math.round((e.clientX-r.left)/r.width*1280);const y=Math.round((e.clientY-r.top)/r.height*800);fetch('/remote_click?x='+x+'&y='+y).then(()=>setTimeout(raf,600));}
-    function snd(e){e.preventDefault();const f=new FormData();f.append('txt',document.getElementById('tx').value);fetch('/remote_type',{method:'POST',body:f}).then(()=>{document.getElementById('tx').value='';setTimeout(raf,800);});}
-    </script></body></html>'''
+    return '''<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snap3DS</title><style>body{margin:0;background:#FFFC00;font-family:sans-serif;text-align:center;padding:12px;}.card{background:#fff;border-radius:20px;padding:12px;max-width:420px;margin:8px auto;}img{width:100%;border-radius:10px;border:2px solid #000;}input{width:64%;padding:10px;border-radius:12px;border:1px solid #ccc;}button{background:#000;color:#FFFC00;border:none;padding:10px 14px;border-radius:16px;font-weight:bold;}</style></head><body><h3>👻 Snap3DS • Ecran Distant</h3><div class="card"><img id="scr" src="/screen_debug" onclick="clk(event)"><form onsubmit="snd(event)" style="margin-top:8px;"><input id="tx" placeholder="Identifiant ou mot de passe"><button type="submit">Valider</button></form><p><button style="background:#0FADFF;color:#fff;" onclick="raf()">Actualiser</button> <button style="background:#F23C57;color:#fff;" onclick="fetch('/remote_reload').then(raf)">Page Login</button></p></div><script>function raf(){document.getElementById('scr').src='/screen_debug?t='+Date.now();}setInterval(raf,4000);function clk(e){const r=e.target.getBoundingClientRect();fetch('/remote_click?x='+Math.round((e.clientX-r.left)/r.width*1024)+'&y='+Math.round((e.clientY-r.top)/r.height*680)).then(()=>setTimeout(raf,600));}function snd(e){e.preventDefault();const f=new FormData();f.append('txt',document.getElementById('tx').value);fetch('/remote_type',{method:'POST',body:f}).then(()=>{document.getElementById('tx').value='';setTimeout(raf,800);});}</script></body></html>'''
 
 @app.route("/map_img")
 def get_map_img():
@@ -252,3 +203,4 @@ def trigger_call():
 
 threading.Thread(target=worker, daemon=True).start()
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
+
