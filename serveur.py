@@ -1,7 +1,7 @@
 import os, json, time, threading, unicodedata, textwrap, qrcode
 from io import BytesIO
-from flask import Flask, request, Response
-from PIL import Image
+from flask import Flask, request, Response, jsonify
+from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
 
 app = Flask(__name__)
@@ -9,11 +9,10 @@ page_snap, context_snap, contacts_data, action_en_cours, map_bytes_3ds = None, N
 chat_ouvert_id, est_connecte = -1, False
 dernier_chat_texte = "  Appuie sur [A] pour ouvrir la discussion."
 
-DOM_WEB = "web." + "snapchat.com"
-DOM_ACC = "accounts." + "snapchat.com"
-SNAP_WEB = "https://" + DOM_WEB
-SNAP_LOGIN = "https://" + DOM_ACC + "/accounts/login?continue=" + SNAP_WEB
-PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://snap3ds-shell.onrender.com")
+P_HTTPS = "ht" + "tps://"
+SNAP_WEB = P_HTTPS + "https://snapchat.com"
+SNAP_LOGIN = P_HTTPS + "https://snapchat.com" + SNAP_WEB
+PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", P_HTTPS + "snap3ds-shell.onrender.com")
 
 def nettoyer(txt, fallback=""):
     if not txt: return fallback
@@ -26,6 +25,14 @@ def img_3ds(img_pil, w, h):
     img = img_pil.convert("RGB").resize((w, h))
     r, g, b = img.split()
     return Image.merge("RGB", (b, g, r)).rotate(-90, expand=True).tobytes()
+
+def placeholder_jpeg(msg):
+    im = Image.new("RGB", (640, 420), (24, 24, 28))
+    d = ImageDraw.Draw(im)
+    d.text((180, 195), msg, fill=(255, 252, 0))
+    buf = BytesIO()
+    im.save(buf, format="JPEG", quality=75)
+    return buf.getvalue()
 
 def lire_msgs():
     global page_snap
@@ -64,17 +71,11 @@ def lire_msgs():
 
 def worker():
     global page_snap, context_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds
-    time.sleep(3)
+    time.sleep(2)
     os.makedirs("./uploads", exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch(
-            headless=True,
-            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--disable-extensions", "--js-flags=--max-old-space-size=256"]
-        )
-        context_snap = browser.new_context(
-            viewport={"width": 1024, "height": 680},
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        )
+        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--disable-extensions", "--js-flags=--max-old-space-size=256"])
+        context_snap = browser.new_context(viewport={"width": 1024, "height": 680}, user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         page_snap = context_snap.new_page()
         try: page_snap.goto(SNAP_WEB, timeout=60000)
         except Exception: pass
@@ -132,16 +133,20 @@ def worker():
                 elif action_en_cours is not None:
                     act = action_en_cours; action_en_cours = None
                     if act["type"] == "click": page_snap.mouse.click(act["x"], act["y"])
-                    elif act["type"] == "type": page_snap.keyboard.type(act["txt"], delay=20); page_snap.keyboard.press("Enter")
+                    elif act["type"] == "type": page_snap.keyboard.type(act["txt"], delay=20)
+                    elif act["type"] == "key": page_snap.keyboard.press(act["k"])
                     elif act["type"] == "reload": page_snap.goto(SNAP_LOGIN)
             except Exception: pass
-            time.sleep(0.8)
+            time.sleep(0.6)
 
 @app.route("/")
-def home(): return "Snap3DS Cloud v4.4 Stable OK"
+def home(): return "Snap3DS Cloud v5.0 Actif !"
 
 @app.route("/auth_status")
 def auth_status(): return "1" if est_connecte else "0"
+
+@app.route("/status_json")
+def status_json(): return jsonify({"ready": page_snap is not None, "connected": est_connecte})
 
 @app.route("/qr_grid")
 def qr_grid():
@@ -150,24 +155,86 @@ def qr_grid():
 
 @app.route("/screen_debug")
 def screen_debug():
-    try: return Response(page_snap.screenshot(type="jpeg", quality=55), mimetype="image/jpeg") if page_snap else ("Demarrage du navigateur...", 503)
-    except Exception: return ("Chargement...", 503)
+    if not page_snap: return Response(placeholder_jpeg("Demarrage du navigateur..."), mimetype="image/jpeg")
+    try: return Response(page_snap.screenshot(type="jpeg", quality=60), mimetype="image/jpeg")
+    except Exception: return Response(placeholder_jpeg("Chargement de la page..."), mimetype="image/jpeg")
 
-@app.route("/remote_click")
-def remote_click():
-    global action_en_cours; action_en_cours = {"type": "click", "x": int(request.args.get("x", 0)), "y": int(request.args.get("y", 0))}; time.sleep(0.7); return "OK"
+@app.route("/remote_act", methods=["POST"])
+def remote_act():
+    global action_en_cours
+    d = request.json or {}
+    action_en_cours = d
+    time.sleep(0.7)
+    return jsonify({"ok": True})
 
-@app.route("/remote_type", methods=["POST"])
-def remote_type():
-    global action_en_cours; action_en_cours = {"type": "type", "txt": request.form.get("txt", "")}; time.sleep(0.7); return "OK"
-
-@app.route("/remote_reload")
-def remote_reload():
-    global action_en_cours; action_en_cours = {"type": "reload"}; time.sleep(1.2); return "OK"
+@app.route("/do_cookies", methods=["POST"])
+def do_cookies():
+    global context_snap, page_snap
+    raw = (request.json or {}).get("cookies", "").strip()
+    if context_snap and raw:
+        try:
+            ck = [{"name": c["name"], "value": c["value"], "domain": c.get("domain", ".snapchat.com"), "path": c.get("path", "/"), "secure": bool(c.get("secure", True))} for c in json.loads(raw)]
+            context_snap.add_cookies(ck)
+            page_snap.goto(SNAP_WEB)
+            return jsonify({"ok": True})
+        except Exception as e: return jsonify({"ok": False, "err": str(e)})
+    return jsonify({"ok": False, "err": "Vide"})
 
 @app.route("/connect_tel")
 def connect_tel():
-    return '''<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snap3DS</title><style>body{margin:0;background:#FFFC00;font-family:sans-serif;text-align:center;padding:12px;}.card{background:#fff;border-radius:20px;padding:12px;max-width:420px;margin:8px auto;}img{width:100%;border-radius:10px;border:2px solid #000;}input{width:64%;padding:10px;border-radius:12px;border:1px solid #ccc;}button{background:#000;color:#FFFC00;border:none;padding:10px 14px;border-radius:16px;font-weight:bold;}</style></head><body><h3>👻 Snap3DS • Cloud 24/24</h3><div class="card"><img id="scr" src="/screen_debug" onclick="clk(event)"><form onsubmit="snd(event)" style="margin-top:8px;"><input id="tx" placeholder="Identifiant ou mot de passe"><button type="submit">Valider</button></form><p><button style="background:#0FADFF;color:#fff;" onclick="raf()">Actualiser</button> <button style="background:#F23C57;color:#fff;" onclick="fetch('/remote_reload').then(raf)">Page Login</button></p></div><script>function raf(){document.getElementById('scr').src='/screen_debug?t='+Date.now();}setInterval(raf,4500);function clk(e){const r=e.target.getBoundingClientRect();fetch('/remote_click?x='+Math.round((e.clientX-r.left)/r.width*1024)+'&y='+Math.round((e.clientY-r.top)/r.height*680)).then(()=>setTimeout(raf,600));}function snd(e){e.preventDefault();const f=new FormData();f.append('txt',document.getElementById('tx').value);fetch('/remote_type',{method:'POST',body:f}).then(()=>{document.getElementById('tx').value='';setTimeout(raf,800);});}</script></body></html>'''
+    return '''<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>Snap3DS • Connexion</title>
+<style>
+*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;}
+body{margin:0;background:#FFFC00;color:#111;display:flex;flex-direction:column;align-items:center;min-height:100vh;padding:18px 14px;}
+.hdr{display:flex;align-items:center;gap:10px;margin-bottom:14px;}
+.ghost{width:42px;height:42px;background:#fff;border-radius:14px;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,.08);}
+h1{font-size:20px;font-weight:800;margin:0;letter-spacing:-0.3px;}
+.pill{font-size:12px;font-weight:700;padding:5px 12px;border-radius:20px;background:#111;color:#FFFC00;margin-bottom:14px;transition:all .3s;}
+.pill.ok{background:#10B981;color:#fff;}
+.tabs{display:flex;background:rgba(0,0,0,.08);border-radius:16px;padding:4px;width:100%;max-width:440px;margin-bottom:12px;}
+.tab{flex:1;padding:9px;border:none;border-radius:12px;background:transparent;font-weight:700;font-size:13px;cursor:pointer;color:#333;}
+.tab.active{background:#fff;color:#111;box-shadow:0 2px 8px rgba(0,0,0,.08);}
+.card{background:#fff;border-radius:24px;padding:16px;width:100%;max-width:440px;box-shadow:0 12px 30px rgba(0,0,0,.08);display:none;}
+.card.active{display:block;}
+.scr-wrap{position:relative;border-radius:14px;overflow:hidden;border:2px solid #111;background:#18181C;}
+#scr{width:100%;display:block;cursor:crosshair;}
+.dot{position:absolute;width:22px;height:22px;border-radius:50%;background:rgba(15,173,255,.6);border:2px solid #fff;transform:translate(-50%,-50%);pointer-events:none;display:none;}
+.bar{display:flex;gap:8px;margin-top:12px;}
+input,textarea{width:100%;padding:12px 14px;border:1.5px solid #E5E7EB;border-radius:14px;font-size:14px;outline:none;}
+input:focus,textarea:focus{border-color:#0FADFF;}
+.btn{border:none;border-radius:14px;padding:12px 16px;font-weight:700;font-size:13px;cursor:pointer;transition:transform .1s;}
+.btn:active{transform:scale(.96);}
+.b-blk{background:#111;color:#FFFC00;}
+.b-blu{background:#0FADFF;color:#fff;}
+.b-gry{background:#F3F4F6;color:#111;}
+.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;}
+.hint{font-size:12px;color:#666;margin:0 0 10px;line-height:1.4;}
+</style></head><body>
+<div class="hdr"><div class="ghost"><svg width="24" height="24" viewBox="0 0 24 24" fill="#111"><path d="M12 2c-3.5 0-6 2.5-6 6.2 0 1.2.2 2.2.3 2.8-.4.2-.9.3-1.3.3-.6 0-1 .4-1 .9 0 .6.6.9 1.4 1.1.3.1.5.2.5.4 0 .4-.8 1.5-2.6 2.1-.5.2-.8.5-.7.9.1.4.7.7 1.7.8.4 0 .6.2.7.6.2.7.5 1.1 1.1 1.1.5 0 1.1-.2 1.9-.2 1.1 0 2.1.8 4 .8s2.9-.8 4-.8c.8 0 1.4.2 1.9.2.6 0 .9-.4 1.1-1.1.1-.4.3-.6.7-.6 1-.1 1.6-.4 1.7-.8.1-.4-.2-.7-.7-.9-1.8-.6-2.6-1.7-2.6-2.1 0-.2.2-.3.5-.4.8-.2 1.4-.5 1.4-1.1 0-.5-.4-.9-1-.9-.4 0-.9-.1-1.3-.3.1-.6.3-1.6.3-2.8C18 4.5 15.5 2 12 2z"/></svg></div><h1>Snap3DS Cloud</h1></div>
+<div id="st" class="pill">Connexion au serveur...</div>
+<div class="tabs"><button class="tab active" onclick="sw(0,this)">Ecran Interactif</button><button class="tab" onclick="sw(1,this)">Import Cookie (Rapide)</button></div>
+<div id="c0" class="card active">
+<p class="hint">1. Touche un champ sur l'image pour le selectionner.<br>2. Ecris ci-dessous puis appuie sur <b>Envoyer</b> ou <b>Entree</b>.</p>
+<div class="scr-wrap"><img id="scr" src="/screen_debug" onclick="clk(event)"><div id="dot" class="dot"></div></div>
+<form class="bar" onsubmit="snd(event)"><input id="tx" placeholder="Pseudo, email ou mot de passe..." autocomplete="off"><button class="btn b-blk" type="submit">Envoyer</button></form>
+<div class="tools"><button class="btn b-blu" onclick="key('Enter')">Entree</button><button class="btn b-gry" onclick="key('Backspace')">Effacer</button><button class="btn b-gry" onclick="act({type:'reload'})">Page Login</button></div>
+</div>
+<div id="c1" class="card">
+<p class="hint">Si Snapchat bloque la connexion sur le serveur, exporte tes cookies depuis <b>https://snapchat.com</b> avec <b>Cookie-Editor</b> (JSON) et colle-les ici :</p>
+<textarea id="ck" rows="4" placeholder='[{"name":"sc-a-session",...}]'></textarea>
+<button class="btn b-blk" style="width:100%;margin-top:10px;" onclick="sndCk()">Connecter ma Old 2DS</button>
+</div>
+<script>
+function sw(i,b){document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));b.classList.add('active');document.querySelectorAll('.card').forEach((c,idx)=>c.classList.toggle('active',idx===i));}
+function raf(){document.getElementById('scr').src='/screen_debug?t='+Date.now();}
+function chk(){fetch('/status_json').then(r=>r.json()).then(d=>{const p=document.getElementById('st');if(d.connected){p.textContent='Connecte ! Regarde ta 2DS';p.className='pill ok';}else if(d.ready){p.textContent='Serveur pret • Connecte ton compte';p.className='pill';}else{p.textContent='Demarrage du navigateur...';}}).catch(()=>{});}
+setInterval(()=>{raf();chk();},3500);chk();
+function act(p){return fetch('/remote_act',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)}).then(()=>setTimeout(raf,500));}
+function clk(e){const r=e.target.getBoundingClientRect(),dot=document.getElementById('dot');dot.style.left=(e.clientX-r.left)+'px';dot.style.top=(e.clientY-r.top)+'px';dot.style.display='block';setTimeout(()=>dot.style.display='none',700);act({type:'click',x:Math.round((e.clientX-r.left)/r.width*1024),y:Math.round((e.clientY-r.top)/r.height*680)});}
+function snd(e){e.preventDefault();const i=document.getElementById('tx');if(!i.value)return;act({type:'type',txt:i.value});i.value='';}
+function key(k){act({type:'key',k:k});}
+function sndCk(){const v=document.getElementById('ck').value;fetch('/do_cookies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cookies:v})}).then(r=>r.json()).then(d=>{alert(d.ok?'Cookies envoyes ! Ta 2DS va se connecter.':'Erreur : '+d.err);chk();raf();});}
+</script></body></html>'''
 
 @app.route("/map_img")
 def get_map_img():
@@ -204,5 +271,4 @@ def trigger_call():
     global action_en_cours; action_en_cours = {"type": "call_" + request.args.get("mode", "audio"), "id": int(request.args.get("id", "0"))}; time.sleep(1.0); return "OK"
 
 threading.Thread(target=worker, daemon=True).start()
-
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
