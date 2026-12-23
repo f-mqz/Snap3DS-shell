@@ -13,7 +13,10 @@ chat_ouvert_id = -1
 est_connecte = False
 map_bytes_3ds = None
 dernier_chat_texte = "  Appuie sur [A] pour ouvrir la discussion."
-PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://" + "snap3ds-shell" + ".onrender.com")
+H = "https://"
+PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", H + "snap3ds-shell" + ".onrender.com")
+SNAP_WEB = H + "https://snapchat.com"
+SNAP_LOGIN = H + "https://snapchat.com" + SNAP_WEB
 
 def nettoyer_lettres(txt, fallback=""):
     if not txt: return fallback
@@ -72,7 +75,7 @@ def lancer_snapchat():
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         )
         page_snap = context_snap.pages[0]
-        page_snap.goto("https://snapchat.com")
+        page_snap.goto(SNAP_WEB)
         while True:
             try:
                 est_connecte = (page_snap.locator('[role="listitem"]').count() > 0)
@@ -85,7 +88,7 @@ def lancer_snapchat():
                             map_bytes_3ds = image_vers_3ds(Image.open(BytesIO(shot)), 200, 140)
                         elif act["type"] == "logout":
                             context_snap.clear_cookies()
-                            page_snap.goto("https://snapchat.com")
+                            page_snap.goto(SNAP_LOGIN)
                             est_connecte = False
                         elif act["id"] < len(contacts_data):
                             c = contacts_data[act["id"]]
@@ -171,7 +174,7 @@ def do_cookies():
             ck_list = json.loads(raw)
             clean_ck = [{"name": c["name"], "value": c["value"], "domain": c.get("domain", ".snapchat.com"), "path": c.get("path", "/"), "secure": bool(c.get("secure", True))} for c in ck_list]
             context_snap.add_cookies(clean_ck)
-            page_snap.goto("https://snapchat.com")
+            page_snap.goto(SNAP_WEB)
             return "Cookies injectes ! Regarde ta 2DS."
         except Exception as e:
             return f"Erreur JSON : {e}"
@@ -181,10 +184,10 @@ def do_cookies():
 def do_login():
     global page_snap
     u, p = request.form.get("user", ""), request.form.get("pwd", "")
-    if page_snap and u and p:
-        try:
 Utilisez le code avec précaution.
-page_snap.goto("snapchat.com")
+if page_snap and u and p:
+try:
+page_snap.goto(SNAP_LOGIN)
 time.sleep(2)
 page_snap.locator('input[name="accountIdentifier"], input[type="text"]').first.fill(u)
 page_snap.keyboard.press("Enter")
