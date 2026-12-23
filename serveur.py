@@ -9,10 +9,10 @@ page_snap, context_snap, contacts_data, action_en_cours, map_bytes_3ds = None, N
 chat_ouvert_id, est_connecte = -1, False
 dernier_chat_texte = "  Appuie sur [A] pour ouvrir la discussion."
 
-P_HTTPS = "ht" + "tps://"
-SNAP_WEB = P_HTTPS + "web." + "snapchat.com"
-SNAP_LOGIN = P_HTTPS + "accounts." + "https://snapchat.com" + SNAP_WEB
-PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", P_HTTPS + "snap3ds-shell.onrender.com")
+P = "ht" + "tps://"
+SNAP_WEB = P + "web." + "snapchat.com"
+SNAP_LOGIN = P + "accounts." + "https://snapchat.com" + SNAP_WEB
+PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", P + "snap3ds-shell.onrender.com")
 
 def nettoyer(txt, fallback=""):
     if not txt: return fallback
@@ -66,12 +66,7 @@ def worker():
     time.sleep(2)
     os.makedirs("./uploads", exist_ok=True)
     with sync_playwright() as p:
-        context_snap = p.chromium.launch_persistent_context(
-            user_data_dir="./session_snap",
-            headless=False,
-            viewport={"width": 1000, "height": 720},
-            args=["--no-sandbox", "--disable-dev-shm-usage", "--window-position=0,0", "--window-size=1024,768"]
-        )
+        context_snap = p.chromium.launch_persistent_context(user_data_dir="./session_snap", headless=False, viewport={"width": 1000, "height": 720}, args=["--no-sandbox", "--disable-dev-shm-usage", "--window-position=0,0", "--window-size=1024,768"])
         page_snap = context_snap.pages[0]
         try: page_snap.goto(SNAP_WEB, timeout=60000)
         except Exception: pass
@@ -141,12 +136,7 @@ def qr_grid():
     return f"{len(mat)}\n" + "\n".join("".join("1" if c else "0" for c in r) for r in mat)
 
 @app.route("/connect_tel")
-def connect_tel():
-    return '''<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snap3DS</title>
-    <style>body{margin:0;background:#FFFC00;font-family:sans-serif;text-align:center;padding:24px;} .card{background:#fff;border-radius:24px;padding:24px;max-width:400px;margin:20px auto;box-shadow:0 10px 25px rgba(0,0,0,0.08);} .btn{display:block;background:#111;color:#FFFC00;text-decoration:none;padding:16px;border-radius:20px;font-weight:bold;font-size:16px;margin-top:16px;}</style></head>
-    <body><h2>👻 Snap3DS Cloud</h2><div class="card"><p>Clique ci-dessous pour ouvrir le vrai navigateur Snapchat sur le serveur et connecter ta Old 2DS :</p>
-    <a class="btn" id="lnk" href="#">Ouvrir la fenetre Snapchat</a></div>
-    <script>document.getElementById("lnk").href = location.protocol + "//" + location.hostname + ":6080/vnc.html?autoconnect=true&resize=scale";</script></body></html>'''
+def connect_tel(): return redirect("/vnc/vnc.html?autoconnect=true&resize=scale&path=vnc/websockify")
 
 @app.route("/map_img")
 def get_map_img():
@@ -180,7 +170,7 @@ def upload_media():
 
 @app.route("/call")
 def trigger_call():
-    global action_en_cours; action_en_cours = {"type": "call_" + request.args.get("mode", "audio"), "id": int(request.args.get("id", "0"))}; time.sleep(1.0); return "OK"
 
+global action_en_cours; action_en_cours = {"type": "call_" + request.args.get("mode", "audio"), "id": int(request.args.get("id", "0"))}; time.sleep(1.0); return "OK"
 threading.Thread(target=worker, daemon=True).start()
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
