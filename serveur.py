@@ -5,13 +5,8 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 app = Flask(__name__)
-page_snap = None
-context_snap = None
-contacts_data = []
-action_en_cours = None
-chat_ouvert_id = -1
-est_connecte = False
-map_bytes_3ds = None
+page_snap, context_snap, contacts_data, action_en_cours, map_bytes_3ds = None, None, [], None, None
+chat_ouvert_id, est_connecte = -1, False
 dernier_chat_texte = "  Appuie sur [A] pour ouvrir la discussion."
 H = "https://"
 PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", H + "snap3ds-shell" + ".onrender.com")
@@ -115,9 +110,6 @@ def worker():
                             elif act["type"] == "call_audio":
                                 btn = page_snap.locator('[aria-label*="Appel" i], [aria-label*="Call" i]').first
                                 if btn.count() > 0: btn.click()
-                            elif act["type"] == "call_video":
-                                btn = page_snap.locator('[aria-label*="Vid" i]').first
-                                if btn.count() > 0: btn.click()
                             dernier_chat_texte = lire_msgs()
                     else:
                         if chat_ouvert_id >= 0: dernier_chat_texte = lire_msgs()
@@ -180,69 +172,74 @@ def do_logout():
 
 @app.route("/connect_tel")
 def connect_tel():
-Utilisez le code avec précaution.
-return 'Snap3DS
-Connecter via Cookies
+    return '<html><body style="background:#FFFC00;font-family:sans-serif;text-align:center;padding:20px;"><h2>Snap3DS</h2><form action="/do_cookies" method="POST"><textarea name="cookies" rows="4" style="width:90%"></textarea><br><button type="submit">Connecter via Cookies</button></form><hr><form action="/do_login" method="POST"><input name="user" placeholder="Pseudo"><br><input name="pwd" type="password" placeholder="Mot de passe"><br><button type="submit">Connexion Directe</button></form><p><a href="/screen_debug">Capture serveur</a></p></body></html>'
 
-Connexion DirecteCapture serveur'
 @app.route("/do_cookies", methods=["POST"])
 def do_cookies():
-global context_snap, page_snap
-raw = request.form.get("cookies", "").strip()
-if context_snap and raw:
-try:
-ck = [{"name": c["name"], "value": c["value"], "domain": c.get("domain", ".snapchat.com"), "path": c.get("path", "/"), "secure": bool(c.get("secure", True))} for c in json.loads(raw)]
-context_snap.add_cookies(ck)
-page_snap.goto(SNAP_WEB)
-return "Cookies injectes ! Regarde ta 2DS."
-except Exception as e:
-return f"Erreur : {e}"
-return "Vide."
+    global context_snap, page_snap
+    raw = request.form.get("cookies", "").strip()
+    if context_snap and raw:
+        try:
+            ck = [{"name": c["name"], "value": c["value"], "domain": c.get("domain", ".snapchat.com"), "path": c.get("path", "/"), "secure": bool(c.get("secure", True))} for c in json.loads(raw)]
+            context_snap.add_cookies(ck)
+            page_snap.goto(SNAP_WEB)
+            return "Cookies injectes ! Regarde ta 2DS."
+        except Exception as e:
+            return f"Erreur : {e}"
+    return "Vide."
+
 @app.route("/do_login", methods=["POST"])
 def do_login():
-global page_snap
-u, p = request.form.get("user", ""), request.form.get("pwd", "")
-if page_snap and u and p:
-try:
-page_snap.goto(SNAP_LOGIN)
-time.sleep(2)
-page_snap.locator('input[name="accountIdentifier"], input[type="text"]').first.fill(u)
-page_snap.keyboard.press("Enter")
-time.sleep(2)
-page_snap.locator('input[type="password"]').first.fill(p)
-page_snap.keyboard.press("Enter")
-except Exception:
-pass
-return "Envoye ! Voir /screen_debug"
+    global page_snap
+    u, p = request.form.get("user", ""), request.form.get("pwd", "")
+    if page_snap and u and p:
+        try:
+            page_snap.goto(SNAP_LOGIN)
+            time.sleep(2)
+            page_snap.locator('input[name="accountIdentifier"], input[type="text"]').first.fill(u)
+            page_snap.keyboard.press("Enter")
+            time.sleep(2)
+            page_snap.locator('input[type="password"]').first.fill(p)
+            page_snap.keyboard.press("Enter")
+        except Exception:
+            pass
+    return "Envoye ! Voir /screen_debug"
+
 @app.route("/amis")
 def get_amis(): return "\n".join([f"{c['statut']}|{c['nom']}|{c['sub']}" for c in contacts_data]) if contacts_data else "0|Chargement...|Connexion"
+
 @app.route("/chat_live")
 def get_chat_live(): return dernier_chat_texte
+
 @app.route("/ouvrir")
 def ouvrir_chat():
-global action_en_cours, dernier_chat_texte
-action_en_cours = {"type": "ouvrir", "id": int(request.args.get("id", "0"))}
-time.sleep(1.2)
-return dernier_chat_texte
+    global action_en_cours, dernier_chat_texte
+    action_en_cours = {"type": "ouvrir", "id": int(request.args.get("id", "0"))}
+    time.sleep(1.2)
+    return dernier_chat_texte
+
 @app.route("/envoyer", methods=["POST"])
 def envoyer_msg():
-global action_en_cours
-action_en_cours = {"type": "envoyer", "id": int(request.args.get("id", "0")), "msg": request.data.decode("utf-8", errors="ignore").strip()}
-time.sleep(1.4)
-return "OK"
+    global action_en_cours
+    action_en_cours = {"type": "envoyer", "id": int(request.args.get("id", "0")), "msg": request.data.decode("utf-8", errors="ignore").strip()}
+    time.sleep(1.4)
+    return "OK"
+
 @app.route("/upload", methods=["POST"])
 def upload_media():
-global action_en_cours
-path = os.path.join("./uploads", f"{int(time.time())}_{nettoyer(request.args.get('name', 'snap.bin'), 'snap.bin')}")
-with open(path, "wb") as f: f.write(request.data)
-action_en_cours = {"type": "upload", "id": int(request.args.get("id", "0")), "filepath": os.path.abspath(path)}
-time.sleep(1.8)
-return "OK"
+    global action_en_cours
+    path = os.path.join("./uploads", f"{int(time.time())}_{nettoyer(request.args.get('name', 'snap.bin'), 'snap.bin')}")
+    with open(path, "wb") as f: f.write(request.data)
+    action_en_cours = {"type": "upload", "id": int(request.args.get("id", "0")), "filepath": os.path.abspath(path)}
+    time.sleep(1.8)
+    return "OK"
+
 @app.route("/call")
 def trigger_call():
-global action_en_cours
-action_en_cours = {"type": "call_" + request.args.get("mode", "audio"), "id": int(request.args.get("id", "0"))}
-time.sleep(1.0)
-return "OK"
+    global action_en_cours
+    action_en_cours = {"type": "call_" + request.args.get("mode", "audio"), "id": int(request.args.get("id", "0"))}
+    time.sleep(1.0)
+    return "OK"
+
 threading.Thread(target=worker, daemon=True).start()
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
