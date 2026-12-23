@@ -67,11 +67,13 @@ def lire_messages_actuels():
 
 def lancer_snapchat():
     global page_snap, context_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds
+    os.makedirs("./uploads", exist_ok=True)
     with sync_playwright() as p:
         context_snap = p.chromium.launch_persistent_context(
             user_data_dir="./session_snap",
             headless=("RENDER" in os.environ),
             viewport={"width": 1280, "height": 800},
+            permissions=["camera", "microphone", "geolocation"],
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         )
         page_snap = context_snap.pages[0]
@@ -84,8 +86,17 @@ def lancer_snapchat():
                         act = action_en_cours
                         action_en_cours = None
                         if act["type"] == "capture_map":
-                            shot = page_snap.screenshot(clip={"x": 360, "y": 80, "width": 880, "height": 680})
+                            # Clique sur l'icone Carte (en bas a gauche de la barre laterale Snapchat Web)
+                            map_btn = page_snap.locator('[aria-label*="Carte" i], [aria-label*="Map" i]').first
+                            if map_btn.count() > 0: map_btn.click()
+                            else: page_snap.mouse.click(65, 765)
+                            time.sleep(2.0)
+                            shot = page_snap.screenshot(clip={"x": 360, "y": 60, "width": 900, "height": 700})
                             map_bytes_3ds = image_vers_3ds(Image.open(BytesIO(shot)), 200, 140)
+                            # Revient sur l'onglet Chat
+                            chat_btn = page_snap.locator('[aria-label*="Chat" i]').first
+                            if chat_btn.count() > 0: chat_btn.click()
+                            else: page_snap.mouse.click(145, 765)
                         elif act["type"] == "logout":
                             context_snap.clear_cookies()
                             page_snap.goto(SNAP_LOGIN)
@@ -103,6 +114,18 @@ def lancer_snapchat():
                                 page_snap.keyboard.type(act["msg"], delay=15)
                                 page_snap.keyboard.press("Enter")
                                 time.sleep(0.6)
+                            elif act["type"] == "upload":
+                                inp = page_snap.locator('input[type="file"]').first
+                                if inp.count() > 0:
+                                    inp.set_input_files(act["filepath"])
+                                    time.sleep(1.5)
+                                    page_snap.keyboard.press("Enter")
+                            elif act["type"] == "call_audio":
+                                btn = page_snap.locator('[aria-label*="Appel" i], [aria-label*="Call" i]').first
+                                if btn.count() > 0: btn.click()
+                            elif act["type"] == "call_video":
+                                btn = page_snap.locator('[aria-label*="Vid" i]').first
+                                if btn.count() > 0: btn.click()
                             dernier_chat_texte = lire_messages_actuels()
                     else:
                         if chat_ouvert_id >= 0: dernier_chat_texte = lire_messages_actuels()
@@ -115,21 +138,26 @@ def lancer_snapchat():
                                     const l = txt.split('\\n').map(s => s.trim()).filter(s => s.length > 0 && s !== 'Rechercher');
                                     if (l.length > 0 && !vus.has(Math.round(r.top / 10))) {
                                         vus.add(Math.round(r.top / 10));
-                                        res.push({ nom: l[0], nonLu: /nouveau|recu/i.test(txt) ? 1 : 0, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) });
+                                        let st = 0;
+                                        if (/nouveau snap/i.test(txt)) st = 1;
+                                        else if (/nouveau|recu/i.test(txt)) st = 2;
+                                        res.push({ nom: l[0], statut: st, sub: l[1] || 'Appuie pour discuter', x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) });
                                     }
                                 }
                             });
                             return res.slice(0, 7);
                         }''')
                         if items:
-                            for i, it in enumerate(items): it['nom'] = nettoyer_lettres(it['nom'], f"Ami {i+1}")[:20]
+                            for i, it in enumerate(items):
+                                it['nom'] = nettoyer_lettres(it['nom'], f"Ami {i+1}")[:18]
+                                it['sub'] = nettoyer_lettres(it['sub'], "Appuie pour lire")[:24]
                             contacts_data = items
             except Exception:
                 pass
             time.sleep(0.8)
 
 @app.route("/")
-def home(): return "Snap3DS Cloud Actif !"
+def home(): return "Snap3DS Cloud v4.0 Actif !"
 
 @app.route("/auth_status")
 def auth_status(): return "1" if est_connecte else "0"
@@ -151,40 +179,40 @@ def screen_debug():
 def get_map_img():
     global action_en_cours
     action_en_cours = {"type": "capture_map"}
-    time.sleep(0.8)
+    time.sleep(2.5)
     return Response(map_bytes_3ds, mimetype="application/octet-stream") if map_bytes_3ds else ("Err", 404)
 
 @app.route("/logout")
 def do_logout():
     global action_en_cours
     action_en_cours = {"type": "logout"}
-    time.sleep(1.0)
-    return "OK"
-
+Utilisez le code avec précaution.
+time.sleep(1.0)
+return "OK"
 @app.route("/connect_tel")
 def connect_tel():
-    return '''<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="background:#FFFC00;font-family:sans-serif;text-align:center;padding:20px;"><h2>Snap3DS - Connexion</h2><p><b>Methode 1 (Cookies Cookie-Editor) :</b></p><form action="/do_cookies" method="POST"><textarea name="cookies" rows="4" style="width:90%;border-radius:10px;padding:8px;"></textarea><br><button type="submit" style="background:#000;color:#FFFC00;padding:12px 24px;border-radius:20px;margin-top:8px;font-weight:bold;">Connecter via Cookies</button></form><hr style="margin:20px 0;"><p><b>Methode 2 (Identifiants) :</b></p><form action="/do_login" method="POST"><input name="user" placeholder="Pseudo ou Email" style="padding:10px;width:85%;margin:5px;"><br><input name="pwd" type="password" placeholder="Mot de passe" style="padding:10px;width:85%;margin:5px;"><br><button type="submit" style="background:#0FADFF;color:#fff;border:none;padding:12px 24px;border-radius:20px;margin-top:8px;font-weight:bold;">Tester Connexion</button></form><p><a href="/screen_debug" target="_blank">Voir ecran serveur</a></p></body></html>'''
+return 'Snap3DS - ConnexionMethode 1 (Cookies Cookie-Editor) :
+Connecter via CookiesMethode 2 (Identifiants) :
 
+Tester ConnexionVoir ecran serveur'
 @app.route("/do_cookies", methods=["POST"])
 def do_cookies():
-    global context_snap, page_snap
-    raw = request.form.get("cookies", "").strip()
-    if context_snap and raw:
-        try:
-            ck_list = json.loads(raw)
-            clean_ck = [{"name": c["name"], "value": c["value"], "domain": c.get("domain", ".snapchat.com"), "path": c.get("path", "/"), "secure": bool(c.get("secure", True))} for c in ck_list]
-            context_snap.add_cookies(clean_ck)
-            page_snap.goto(SNAP_WEB)
-            return "Cookies injectes ! Regarde ta 2DS."
-        except Exception as e:
-            return f"Erreur JSON : {e}"
-    return "Aucun cookie."
-
+global context_snap, page_snap
+raw = request.form.get("cookies", "").strip()
+if context_snap and raw:
+try:
+ck_list = json.loads(raw)
+clean_ck = [{"name": c["name"], "value": c["value"], "domain": c.get("domain", ".snapchat.com"), "path": c.get("path", "/"), "secure": bool(c.get("secure", True))} for c in ck_list]
+context_snap.add_cookies(clean_ck)
+page_snap.goto(SNAP_WEB)
+return "Cookies injectes ! Regarde ta 2DS."
+except Exception as e:
+return f"Erreur JSON : {e}"
+return "Aucun cookie."
 @app.route("/do_login", methods=["POST"])
 def do_login():
-    global page_snap
-    u, p = request.form.get("user", ""), request.form.get("pwd", "")
-Utilisez le code avec précaution.
+global page_snap
+u, p = request.form.get("user", ""), request.form.get("pwd", "")
 if page_snap and u and p:
 try:
 page_snap.goto(SNAP_LOGIN)
@@ -198,7 +226,7 @@ except Exception:
 pass
 return "Identifiants envoyes ! Regarde /screen_debug."
 @app.route("/amis")
-def get_amis(): return "\n".join([f"{c['nonLu']}|{c['nom']}" for c in contacts_data]) if contacts_data else "0|Chargement..."
+def get_amis(): return "\n".join([f"{c['statut']}|{c['nom']}|{c['sub']}" for c in contacts_data]) if contacts_data else "0|Chargement...|Connexion en cours"
 @app.route("/chat_live")
 def get_chat_live(): return dernier_chat_texte
 @app.route("/ouvrir")
@@ -212,6 +240,22 @@ def envoyer_msg():
 global action_en_cours
 action_en_cours = {"type": "envoyer", "id": int(request.args.get("id", "0")), "msg": request.data.decode("utf-8", errors="ignore").strip()}
 time.sleep(1.4)
+return "OK"
+@app.route("/upload", methods=["POST"])
+def upload_media():
+global action_en_cours
+idx = int(request.args.get("id", "0"))
+fname = nettoyer_lettres(request.args.get("name", "snap.bin"), "snap.bin")
+path = os.path.join("./uploads", f"{int(time.time())}_{fname}")
+with open(path, "wb") as f: f.write(request.data)
+action_en_cours = {"type": "upload", "id": idx, "filepath": os.path.abspath(path)}
+time.sleep(1.8)
+return "OK"
+@app.route("/call")
+def trigger_call():
+global action_en_cours
+action_en_cours = {"type": "call_" + request.args.get("mode", "audio"), "id": int(request.args.get("id", "0"))}
+time.sleep(1.0)
 return "OK"
 threading.Thread(target=lancer_snapchat, daemon=True).start()
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
