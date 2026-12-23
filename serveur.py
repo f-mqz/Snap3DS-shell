@@ -1,5 +1,4 @@
-import os
-import time, threading, unicodedata, textwrap, qrcode
+import os, time, threading, unicodedata, textwrap, qrcode
 from io import BytesIO
 from flask import Flask, request, Response
 from PIL import Image
@@ -11,9 +10,9 @@ contacts_data = []
 action_en_cours = None
 chat_ouvert_id = -1
 est_connecte = False
-qr_bytes_3ds = None
 map_bytes_3ds = None
 dernier_chat_texte = "  Appuie sur [A] pour ouvrir la discussion."
+PUBLIC_URL = "https://onrender.com"
 
 def nettoyer_lettres(txt, fallback=""):
     if not txt: return fallback
@@ -26,12 +25,6 @@ def image_vers_3ds(img_pil, w, h):
     img = img_pil.convert("RGB").resize((w, h))
     r, g, b = img.split()
     return Image.merge("RGB", (b, g, r)).rotate(-90, expand=True).tobytes()
-
-def generer_qr_3ds(url):
-    qr = qrcode.QRCode(box_size=6, border=2)
-    qr.add_data(url)
-    qr.make(fit=True)
-    return image_vers_3ds(qr.make_image(fill_color="black", back_color="white"), 160, 160)
 
 def lire_messages_actuels():
     global page_snap
@@ -75,20 +68,15 @@ def lire_messages_actuels():
     return "\n".join(lignes[-50:]) if lignes else "  Aucun message texte recent."
 
 def lancer_snapchat():
-    global page_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, qr_bytes_3ds, map_bytes_3ds
-    qr_bytes_3ds = generer_qr_3ds("https://snapchat.com")
+    global page_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds
     with sync_playwright() as p:
-        browser = p.chromium.launch_persistent_context(user_data_dir="./session_snap", headless=("RENDER" in os.environ), viewport={"width": 1280, "height": 800})
+        is_cloud = "RENDER" in os.environ
+        browser = p.chromium.launch_persistent_context(user_data_dir="./session_snap", headless=is_cloud, viewport={"width": 1280, "height": 800})
         page_snap = browser.pages[0]
         page_snap.goto("https://snapchat.com")
-        print("[SERVEUR] Snapchat Web ouvert !")
         while True:
             try:
-                if page_snap.locator("[role=\"listitem\"]").count() == 0:
-                    est_connecte = False
-                else:
-                    est_connecte = True
-
+                est_connecte = (page_snap.locator('[role="listitem"]').count() > 0)
                 if est_connecte:
                     if action_en_cours is not None:
                         act = action_en_cours
@@ -149,11 +137,21 @@ def lancer_snapchat():
                 pass
             time.sleep(0.8)
 
+@app.route("/")
+def home(): return "Snap3DS Cloud Server Actif 24/24 !"
+
 @app.route("/auth_status")
 def auth_status(): return "1" if est_connecte else "0"
 
-@app.route("/qr_login")
-def qr_login(): return Response(qr_bytes_3ds, mimetype="application/octet-stream")
+@app.route("/qr_grid")
+def qr_grid():
+    qr = qrcode.QRCode(border=1)
+    qr.add_data(PUBLIC_URL + "/connect_tel")
+    qr.make(fit=True)
+    mat = qr.get_matrix()
+    size = len(mat)
+    rows = ["".join("1" if cell else "0" for cell in row) for row in mat]
+    return f"{size}\n" + "\n".join(rows)
 
 @app.route("/map_img")
 def get_map_img():
@@ -171,7 +169,7 @@ def do_logout():
 
 @app.route("/connect_tel")
 def connect_tel():
-    return '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="background:#FFFC00;font-family:sans-serif;text-align:center;padding:30px;"><h2>Snap3DS - Connexion</h2><form action="/do_login" method="POST"><input name="user" placeholder="Pseudo ou Email" style="padding:10px;width:85%;margin:5px;"><br><input name="pwd" type="password" placeholder="Mot de passe" style="padding:10px;width:85%;margin:5px;"><br><button type="submit" style="background:#0FADFF;color:#fff;border:none;padding:12px 25px;border-radius:20px;margin-top:10px;font-weight:bold;">Connecter ma 2DS</button></form></body></html>'
+    return '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="background:#FFFC00;font-family:sans-serif;text-align:center;padding:30px;"><h2>Snap3DS - Connexion</h2><p>Connecte ton compte Snapchat pour le lier a ta 2DS :</p><form action="/do_login" method="POST"><input name="user" placeholder="Pseudo ou Email" style="padding:12px;width:85%;margin:6px;border-radius:10px;border:1px solid #ccc;"><br><input name="pwd" type="password" placeholder="Mot de passe" style="padding:12px;width:85%;margin:6px;border-radius:10px;border:1px solid #ccc;"><br><button type="submit" style="background:#000;color:#FFFC00;border:none;padding:14px 28px;border-radius:25px;margin-top:12px;font-weight:bold;font-size:16px;">Connecter ma 2DS</button></form></body></html>'
 
 @app.route("/do_login", methods=["POST"])
 def do_login():
@@ -184,33 +182,67 @@ def do_login():
             time.sleep(2)
             page_snap.locator('input[name="accountIdentifier"], input[type="text"]').first.fill(u)
             page_snap.keyboard.press("Enter")
-            time.sleep(2)
-            page_snap.locator('input[type="password"]').first.fill(p)
-            page_snap.keyboard.press("Enter")
-        except Exception:
-            pass
-    return "Connexion envoyee !"
-
+Utilisez le code avec précaution.
+time.sleep(2)
+page_snap.locator('input[type="password"]').first.fill(p)
+page_snap.keyboard.press("Enter")
+except Exception:
+pass
+return "Identifiants envoyes ! Valide la notification sur ton telephone si demandee, puis regarde ta 2DS."
 @app.route("/amis")
 def get_amis(): return "\n".join([f"{c['nonLu']}|{c['nom']}" for c in contacts_data]) if contacts_data else "0|Chargement..."
-
 @app.route("/chat_live")
 def get_chat_live(): return dernier_chat_texte
-
 @app.route("/ouvrir")
 def ouvrir_chat():
-    global action_en_cours, dernier_chat_texte
-    action_en_cours = {"type": "ouvrir", "id": int(request.args.get("id", "0"))}
-    time.sleep(1.2)
-    return dernier_chat_texte
-
+global action_en_cours, dernier_chat_texte
+action_en_cours = {"type": "ouvrir", "id": int(request.args.get("id", "0"))}
+time.sleep(1.2)
+return dernier_chat_texte
 @app.route("/envoyer", methods=["POST"])
 def envoyer_msg():
-    global action_en_cours
-    action_en_cours = {"type": "envoyer", "id": int(request.args.get("id", "0")), "msg": request.data.decode("utf-8", errors="ignore").strip()}
-    time.sleep(1.4)
-    return "OK"
-
+global action_en_cours
+action_en_cours = {"type": "envoyer", "id": int(request.args.get("id", "0")), "msg": request.data.decode("utf-8", errors="ignore").strip()}
+time.sleep(1.4)
+return "OK"
 threading.Thread(target=lancer_snapchat, daemon=True).start()
-print("[SERVEUR] Pret sur http://192.168.1.13:5000")
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
+
+3. Clique sur **Commit changes** sur GitHub : Render redéploiera automatiquement en 2 minutes.
+
+---
+
+### Étape 2 : Mettre à jour l'affichage du QR Code sur ta Old 2DS (`MSYS2`)
+Copie-colle cette commande unique dans **MSYS2** pour que ta Old 2DS lise la grille `/qr_grid` et dessine un **vrai QR Code net pixel par pixel** (avec le lien complet **`https://snap3ds-shell.onrender.com`**) :
+
+```bash
+python -c '
+p = "/c/devkitPro/projets/Snap3DS/source/main.c"
+s = open(p, "r").read()
+s = s.replace("#define SERVEUR_URL \"https://onrender.com\"", "#define SERVEUR_URL \"https://snap3ds-shell.onrender.com\"")
+s = s.replace("#define QR_SIZE (160 * 160 * 3)", "#define QR_SIZE 4096")
+s = s.replace("SERVEUR_URL \"/qr_login\", NULL, qrData, QR_SIZE, &read) && read == QR_SIZE", "SERVEUR_URL \"/qr_grid\", NULL, qrData, QR_SIZE - 1, &read) && read > 100")
+old_draw = """                for (int py = 0; py < 160; py += 2) {
+                    for (int px = 0; px < 160; px += 2) {
+                        int idx = (px * 160 + py) * 3;
+                        if (qrData[idx] < 128) C2D_DrawRectSolid(80 + px, 42 + py, 0.5f, 2, 2, colBlack);
+                    }
+                }"""
+new_draw = """                char qcopy[4096]; memcpy(qcopy, qrData, QR_SIZE);
+                char* ql = strtok(qcopy, "\\n");
+                int qsize = ql ? atoi(ql) : 0;
+                if (qsize > 10 && qsize < 60) {
+                    float cell = 168.0f / (float)qsize;
+                    float ox = 160.0f - (qsize * cell) / 2.0f;
+                    float oy = 130.0f - (qsize * cell) / 2.0f;
+                    for (int r = 0; r < qsize; r++) {
+                        ql = strtok(NULL, "\\n");
+                        if (!ql) break;
+                        for (int c = 0; c < qsize && ql[c]; c++) {
+                            if (ql[c] == \x271\x27) C2D_DrawRectSolid(ox + c * cell, oy + r * cell, 0.5f, cell + 0.5f, cell + 0.5f, colBlack);
+                        }
+                    }
+                }"""
+s = s.replace(old_draw, new_draw)
+open(p, "w").write(s)
+' && cd /c/devkitPro/projets/Snap3DS && make
