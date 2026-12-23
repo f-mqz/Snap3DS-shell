@@ -8,10 +8,12 @@ app = Flask(__name__)
 page_snap, context_snap, contacts_data, action_en_cours, map_bytes_3ds = None, None, [], None, None
 chat_ouvert_id, est_connecte = -1, False
 dernier_chat_texte = "  Appuie sur [A] pour ouvrir la discussion."
-H = "https://"
-PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", H + "snap3ds-shell" + ".onrender.com")
-SNAP_WEB = H + "https://snapchat.com"
-SNAP_LOGIN = H + "https://snapchat.com" + SNAP_WEB
+
+DOM_WEB = "web." + "snapchat.com"
+DOM_ACC = "accounts." + "snapchat.com"
+SNAP_WEB = "https://" + DOM_WEB
+SNAP_LOGIN = "https://" + DOM_ACC + "/accounts/login?continue=" + SNAP_WEB
+PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://snap3ds-shell.onrender.com")
 
 def nettoyer(txt, fallback=""):
     if not txt: return fallback
@@ -139,12 +141,13 @@ def worker():
                     action_en_cours = None
                     if act["type"] == "click": page_snap.mouse.click(act["x"], act["y"])
                     elif act["type"] == "type": page_snap.keyboard.type(act["txt"], delay=20); page_snap.keyboard.press("Enter")
+                    elif act["type"] == "reload": page_snap.goto(SNAP_LOGIN)
             except Exception:
                 pass
-            time.sleep(0.6)
+            time.sleep(0.5)
 
 @app.route("/")
-def home(): return "Snap3DS Cloud v4.2 Actif !"
+def home(): return "Snap3DS Cloud v4.3 Actif !"
 
 @app.route("/auth_status")
 def auth_status(): return "1" if est_connecte else "0"
@@ -175,44 +178,43 @@ def remote_type():
     time.sleep(0.8)
     return "OK"
 
+@app.route("/remote_reload")
+def remote_reload():
+    global action_en_cours
+    action_en_cours = {"type": "reload"}
+    time.sleep(1.5)
+    return "OK"
+
 @app.route("/connect_tel")
 def connect_tel():
     return '''<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snap3DS</title>
     <style>
-    body{margin:0;background:#FFFC00;font-family:sans-serif;color:#16161A;text-align:center;padding:16px;}
-    .card{background:#fff;border-radius:22px;padding:16px;max-width:420px;margin:12px auto;box-shadow:0 8px 20px rgba(0,0,0,0.08);}
+    body{margin:0;background:#FFFC00;font-family:-apple-system,sans-serif;color:#16161A;text-align:center;padding:14px;}
+    .card{background:#fff;border-radius:22px;padding:14px;max-width:440px;margin:10px auto;box-shadow:0 8px 20px rgba(0,0,0,0.08);}
     img{width:100%;border-radius:12px;border:2px solid #16161A;cursor:crosshair;}
-    input,textarea{width:92%;padding:10px;border-radius:12px;border:1.5px solid #ddd;margin:6px 0;}
-    button{background:#16161A;color:#FFFC00;border:none;padding:12px 22px;border-radius:20px;font-weight:bold;cursor:pointer;}
+    input{width:64%;padding:11px;border-radius:14px;border:1.5px solid #ddd;font-size:14px;}
+    button{background:#16161A;color:#FFFC00;border:none;padding:11px 16px;border-radius:18px;font-weight:bold;cursor:pointer;font-size:13px;}
+    .row{display:flex;gap:8px;justify-content:center;margin-top:10px;}
     </style></head><body>
-    <h2>👻 Snap3DS - Ecran Interactif</h2>
+    <h2 style="margin:6px 0;">👻 Snap3DS • Connexion Directe</h2>
     <div class="card">
-      <p style="font-size:13px;margin:0 0 8px;"><b>1.</b> Touche directement l'ecran ci-dessous pour cliquer, puis tape ton texte :</p>
+      <p style="font-size:13px;margin:0 0 8px;">Touche un champ sur l'ecran ci-dessous puis tape ton texte :</p>
       <img id="scr" src="/screen_debug" onclick="clk(event)">
-      <form onsubmit="snd(event)"><input id="tx" placeholder="Taper identifiant ou mot de passe..."><button type="submit">Envoyer Entree</button></form>
-      <button style="background:#0FADFF;color:#fff;margin-top:8px;" onclick="document.getElementById('scr').src='/screen_debug?t='+Date.now()">🔄 Actualiser l'ecran</button>
-    </div>
-    <div class="card">
-      <p style="font-size:13px;margin:0 0 8px;"><b>Ou connexion rapide par Cookies (Cookie-Editor) :</b></p>
-      <form action="/do_cookies" method="POST"><textarea name="cookies" rows="2" placeholder='[{"name":"sc-a-session",...}]'></textarea><br><button type="submit">Connecter via Cookies</button></form>
+      <form onsubmit="snd(event)" style="margin-top:10px;">
+        <input id="tx" placeholder="Identifiant ou mot de passe...">
+        <button type="submit">Valider ↵</button>
+      </form>
+      <div class="row">
+        <button style="background:#0FADFF;color:#fff;" onclick="raf()">🔄 Actualiser l'ecran</button>
+        <button style="background:#F23C57;color:#fff;" onclick="fetch('/remote_reload').then(raf)">Page Login</button>
+      </div>
     </div>
     <script>
-    function clk(e){const r=e.target.getBoundingClientRect();const x=Math.round((e.clientX-r.left)/r.width*1280);const y=Math.round((e.clientY-r.top)/r.height*800);fetch('/remote_click?x='+x+'&y='+y).then(()=>setTimeout(()=>e.target.src='/screen_debug?t='+Date.now(),600));}
-    function snd(e){e.preventDefault();const f=new FormData();f.append('txt',document.getElementById('tx').value);fetch('/remote_type',{method:'POST',body:f}).then(()=>{document.getElementById('tx').value='';setTimeout(()=>document.getElementById('scr').src='/screen_debug?t='+Date.now(),800);});}
+    function raf(){document.getElementById('scr').src='/screen_debug?t='+Date.now();}
+    setInterval(raf, 3500);
+    function clk(e){const r=e.target.getBoundingClientRect();const x=Math.round((e.clientX-r.left)/r.width*1280);const y=Math.round((e.clientY-r.top)/r.height*800);fetch('/remote_click?x='+x+'&y='+y).then(()=>setTimeout(raf,600));}
+    function snd(e){e.preventDefault();const f=new FormData();f.append('txt',document.getElementById('tx').value);fetch('/remote_type',{method:'POST',body:f}).then(()=>{document.getElementById('tx').value='';setTimeout(raf,800);});}
     </script></body></html>'''
-
-@app.route("/do_cookies", methods=["POST"])
-def do_cookies():
-    global context_snap, page_snap
-    raw = request.form.get("cookies", "").strip()
-    if context_snap and raw:
-        try:
-            ck = [{"name": c["name"], "value": c["value"], "domain": c.get("domain", ".snapchat.com"), "path": c.get("path", "/"), "secure": bool(c.get("secure", True))} for c in json.loads(raw)]
-            context_snap.add_cookies(ck)
-            page_snap.goto(SNAP_WEB)
-            return "Cookies injectes ! Regarde ta 2DS."
-        except Exception as e: return f"Erreur : {e}"
-    return "Vide."
 
 @app.route("/map_img")
 def get_map_img():
