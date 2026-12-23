@@ -206,10 +206,14 @@ def worker():
                         else:
                             etat_login = "Code invalide ou expire"
                     elif act["type"] == "load_session" and os.path.exists("./session_snap.json"):
+                        etat_login = "Chargement session PC..."
                         with open("./session_snap.json", "r", encoding="utf-8") as f:
                             st = json.load(f)
                         if "cookies" in st: context_snap.add_cookies(st["cookies"])
                         page_snap.goto(SNAP_WEB, timeout=60000)
+                        time.sleep(3.0)
+                        if page_snap.locator('[role="listitem"]').count() > 0:
+                            etat_login = "Connecte !"
             except Exception: pass
             time.sleep(0.7)
 
