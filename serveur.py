@@ -150,7 +150,19 @@ def worker():
                     if "https://snapchat.com" not in page_snap.url:
                         try: page_snap.goto(SNAP_WEB, timeout=25000); time.sleep(2.5)
                         except Exception: pass
-                    if page_snap.locator('[role="listitem"]').count() > 0:
+                    for _ in range(3):
+                        for pop_txt in ["Continuer", "Continue", "Plus tard", "Later", "Pas maintenant", "Not now", "Compris", "Got it", "Fermer", "Close", "OK"]:
+                            try:
+                                pb = page_snap.locator(f"button:has-text('{pop_txt}')").first
+                                if pb.count() > 0 and pb.is_visible():
+                                    pb.click()
+                                    time.sleep(1.0)
+                            except Exception:
+                                pass
+                    time.sleep(2.0)
+                    has_login_form = (page_snap.locator("input[type='password'], input[name='username']").count() > 0)
+                    on_web = ("https://snapchat.com" in page_snap.url and not has_login_form)
+                    if page_snap.locator('[role="listitem"]').count() > 0 or on_web:
                         est_connecte = True
                         etat_login = "Connecte !"
                         try: context_snap.storage_state(path="./session_snap.json")
