@@ -37,20 +37,25 @@ def demarrer_navigateur():
         headless=True,
         args=[
             "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu",
+            "--disable-software-rasterizer", "--disable-webgl", "--disable-3d-apis",
             "--no-zygote", "--single-process", "--renderer-process-limit=1",
             "--disable-blink-features=AutomationControlled",
-            "--js-flags=--max-old-space-size=128",
+            "--blink-settings=imagesEnabled=false",
+            "--js-flags=--max-old-space-size=96",
             "--disk-cache-size=1", "--media-cache-size=1",
             "--disable-extensions", "--disable-background-networking",
-            "--disable-sync", "--disable-translate", "--no-first-run"
+            "--disable-sync", "--disable-translate", "--no-first-run",
+            "--mute-audio", "--disable-notifications"
         ]
     )
     context_snap = browser_snap.new_context(
-        viewport={"width": 800, "height": 540},
+        viewport={"width": 640, "height": 480},
+        device_scale_factor=1,
+        reduced_motion="reduce",
         user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     )
     context_snap.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
-    context_snap.route("**/*.{png,jpg,jpeg,gif,webp,svg,woff,woff2,ttf,mp4,webm,ico}", lambda r: r.abort())
+    context_snap.route("**/*", lambda r: r.abort() if r.request.resource_type in ["image", "media", "font", "other"] else r.continue_())
     page_snap = context_snap.new_page()
 
 def fermer_navigateur():
