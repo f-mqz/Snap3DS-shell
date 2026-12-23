@@ -1,7 +1,7 @@
-import os, time, threading, unicodedata, textwrap, qrcode
+import os, json, time, threading, unicodedata, textwrap, qrcode
 from io import BytesIO
-from flask import Flask, request, Response, redirect
-from PIL import Image
+from flask import Flask, request, Response, jsonify
+from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
 
 app = Flask(__name__)
@@ -25,6 +25,13 @@ def img_3ds(img_pil, w, h):
     img = img_pil.convert("RGB").resize((w, h))
     r, g, b = img.split()
     return Image.merge("RGB", (b, g, r)).rotate(-90, expand=True).tobytes()
+
+def placeholder_jpeg(msg):
+    im = Image.new("RGB", (640, 420), (24, 24, 28))
+    ImageDraw.Draw(im).text((160, 195), msg, fill=(255, 252, 0))
+    buf = BytesIO()
+    im.save(buf, format="JPEG", quality=70)
+    return buf.getvalue()
 
 def lire_msgs():
     global page_snap
@@ -63,11 +70,12 @@ def lire_msgs():
 
 def worker():
     global page_snap, context_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds
-    time.sleep(2)
+    time.sleep(3)
     os.makedirs("./uploads", exist_ok=True)
     with sync_playwright() as p:
-        context_snap = p.chromium.launch_persistent_context(user_data_dir="./session_snap", headless=False, viewport={"width": 1000, "height": 720}, args=["--no-sandbox", "--disable-dev-shm-usage", "--window-position=0,0", "--window-size=1024,768"])
-        page_snap = context_snap.pages[0]
+        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-zygote", "--single-process"])
+        context_snap = browser.new_context(viewport={"width": 1000, "height": 660}, user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        page_snap = context_snap.new_page()
         try: page_snap.goto(SNAP_WEB, timeout=60000)
         except Exception: pass
         while True:
@@ -80,7 +88,7 @@ def worker():
                             mb = page_snap.locator('[aria-label*="Carte" i], [aria-label*="Map" i]').first
                             if mb.count() > 0: mb.click()
                             time.sleep(2.0)
-                            shot = page_snap.screenshot(clip={"x": 300, "y": 50, "width": 700, "height": 600})
+                            shot = page_snap.screenshot(clip={"x": 300, "y": 50, "width": 700, "height": 580})
                             map_bytes_3ds = img_3ds(Image.open(BytesIO(shot)), 200, 140)
                             cb = page_snap.locator('[aria-label*="Chat" i]').first
                             if cb.count() > 0: cb.click()
@@ -106,7 +114,7 @@ def worker():
                             const res = [], vus = new Set();
                             document.querySelectorAll('[role="listitem"], [role="button"]').forEach(el => {
                                 const r = el.getBoundingClientRect();
-                                if (r.left < 360 && r.width > 150 && r.top > 100 && r.top < 700 && r.height > 36 && r.height < 95) {
+                                if (r.left < 360 && r.width > 150 && r.top > 100 && r.top < 650 && r.height > 36 && r.height < 95) {
                                     const txt = el.innerText || '';
                                     const l = txt.split('\\n').map(s => s.trim()).filter(s => s.length > 0 && s !== 'Rechercher');
                                     if (l.length > 0 && !vus.has(Math.round(r.top / 10))) {
@@ -121,22 +129,53 @@ def worker():
                         if items:
                             for i, it in enumerate(items): it['nom'] = nettoyer(it['nom'], f"Ami {i+1}")[:18]; it['sub'] = nettoyer(it['sub'], "Appuie pour lire")[:24]
                             contacts_data = items
+                elif action_en_cours is not None:
+                    act = action_en_cours; action_en_cours = None
+                    if act["type"] == "click": page_snap.mouse.click(act["x"], act["y"])
+                    elif act["type"] == "type": page_snap.keyboard.type(act["txt"], delay=20)
+                    elif act["type"] == "key": page_snap.keyboard.press(act["k"])
+                    elif act["type"] == "reload": page_snap.goto(SNAP_LOGIN)
             except Exception: pass
-            time.sleep(0.8)
+            time.sleep(0.7)
 
 @app.route("/")
-def home(): return "Snap3DS Cloud Bureau Actif !"
+def home(): return "Snap3DS Cloud Lite OK"
 
 @app.route("/auth_status")
 def auth_status(): return "1" if est_connecte else "0"
+
+@app.route("/status_json")
+def status_json(): return jsonify({"ready": page_snap is not None, "connected": est_connecte})
 
 @app.route("/qr_grid")
 def qr_grid():
     qr = qrcode.QRCode(border=1); qr.add_data(PUBLIC_URL + "/connect_tel"); qr.make(fit=True); mat = qr.get_matrix()
     return f"{len(mat)}\n" + "\n".join("".join("1" if c else "0" for c in r) for r in mat)
 
+@app.route("/screen_debug")
+def screen_debug():
+    if not page_snap: return Response(placeholder_jpeg("Demarrage du navigateur..."), mimetype="image/jpeg")
+    try: return Response(page_snap.screenshot(type="jpeg", quality=55), mimetype="image/jpeg")
+    except Exception: return Response(placeholder_jpeg("Chargement..."), mimetype="image/jpeg")
+
+@app.route("/remote_act", methods=["POST"])
+def remote_act():
+    global action_en_cours; action_en_cours = request.json or {}; time.sleep(0.7); return jsonify({"ok": True})
+
+@app.route("/do_cookies", methods=["POST"])
+def do_cookies():
+    global context_snap, page_snap
+    raw = (request.json or {}).get("cookies", "").strip()
+    if context_snap and raw:
+        try:
+            ck = [{"name": c["name"], "value": c["value"], "domain": c.get("domain", ".snapchat.com"), "path": c.get("path", "/"), "secure": bool(c.get("secure", True))} for c in json.loads(raw)]
+            context_snap.add_cookies(ck); page_snap.goto(SNAP_WEB); return jsonify({"ok": True})
+        except Exception as e: return jsonify({"ok": False, "err": str(e)})
+    return jsonify({"ok": False, "err": "Vide"})
+
 @app.route("/connect_tel")
-def connect_tel(): return redirect("/vnc/vnc.html?autoconnect=true&resize=scale&path=vnc/websockify")
+def connect_tel():
+    return '''<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snap3DS</title><style>*{box-sizing:border-box;font-family:-apple-system,sans-serif;}body{margin:0;background:#FFFC00;color:#111;display:flex;flex-direction:column;align-items:center;padding:16px;}h1{font-size:20px;font-weight:800;margin:4px 0 10px;}.pill{font-size:12px;font-weight:700;padding:5px 14px;border-radius:20px;background:#111;color:#FFFC00;margin-bottom:12px;}.pill.ok{background:#10B981;color:#fff;}.card{background:#fff;border-radius:22px;padding:14px;width:100%;max-width:430px;box-shadow:0 10px 25px rgba(0,0,0,.08);}#scr{width:100%;border-radius:12px;border:2px solid #111;cursor:crosshair;}.bar{display:flex;gap:8px;margin-top:10px;}input,textarea{width:100%;padding:11px;border:1.5px solid #ddd;border-radius:12px;font-size:14px;}.btn{border:none;border-radius:12px;padding:11px 14px;font-weight:700;font-size:13px;cursor:pointer;}.b-blk{background:#111;color:#FFFC00;}.b-blu{background:#0FADFF;color:#fff;}.b-gry{background:#F3F4F6;color:#111;}.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;}details{max-width:430px;width:100%;margin-top:10px;font-size:12px;text-align:center;}</style></head><body><h1>👻 Snap3DS • Liaison Console</h1><div id="st" class="pill">Connexion au serveur...</div><div class="card"><img id="scr" src="/screen_debug" onclick="clk(event)"><form class="bar" onsubmit="snd(event)"><input id="tx" placeholder="Identifiant ou mot de passe"><button class="btn b-blk" type="submit">Envoyer</button></form><div class="tools"><button class="btn b-blu" onclick="key('Enter')">Entree</button><button class="btn b-gry" onclick="key('Backspace')">Effacer</button><button class="btn b-gry" onclick="act({type:'reload'})">Page Login</button></div></div><details><summary>Options avancees (Session navigateur)</summary><div class="card" style="margin-top:8px;"><textarea id="ck" rows="3" placeholder="JSON..."></textarea><button class="btn b-blk" style="width:100%;margin-top:8px;" onclick="sndCk()">Valider la session</button></div></details><script>function raf(){document.getElementById('scr').src='/screen_debug?t='+Date.now();}function chk(){fetch('/status_json').then(r=>r.json()).then(d=>{const p=document.getElementById('st');if(d.connected){p.textContent='Console liee ! Regarde ta 2DS';p.className='pill ok';}else if(d.ready){p.textContent='Pret • Connecte-toi ci-dessous';p.className='pill';}}).catch(()=>{});}setInterval(()=>{raf();chk();},3500);chk();function act(p){return fetch('/remote_act',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)}).then(()=>setTimeout(raf,500));}function clk(e){const r=e.target.getBoundingClientRect();act({type:'click',x:Math.round((e.clientX-r.left)/r.width*1000),y:Math.round((e.clientY-r.top)/r.height*660)});}function snd(e){e.preventDefault();const i=document.getElementById('tx');if(!i.value)return;act({type:'type',txt:i.value});i.value='';}function key(k){act({type:'key',k:k});}function sndCk(){const v=document.getElementById('ck').value;fetch('/do_cookies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cookies:v})}).then(r=>r.json()).then(d=>{alert(d.ok?'Session liee !':'Erreur : '+d.err);chk();raf();});}</script></body></html>'''
 
 @app.route("/map_img")
 def get_map_img():
