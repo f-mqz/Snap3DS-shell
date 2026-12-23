@@ -87,7 +87,7 @@ def worker():
                 page_snap.goto(SNAP_LOGIN, timeout=60000)
         else:
             try: page_snap.goto(SNAP_LOGIN, timeout=60000)
-        except Exception: pass
+            except Exception: pass
         while True:
             try:
                 est_connecte = (page_snap.locator('[role="listitem"]').count() > 0)
