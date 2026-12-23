@@ -151,45 +151,58 @@ def worker():
                     elif act["type"] == "key": page_snap.keyboard.press(act["k"])
                     elif act["type"] == "reload": page_snap.goto(SNAP_LOGIN)
                     elif act["type"] == "login":
+                        print("[SNAP3DS] Connexion autonome en cours...", flush=True)
                         etat_login = "Ouverture page Snapchat..."
-                        page_snap.goto(SNAP_LOGIN, timeout=60000)
-                        time.sleep(2.5)
+                        u_val, p_val = act.get("user", ""), act.get("pass", "")
+                        act["user"], act["pass"] = "", ""
+                        page_snap.goto(SNAP_LOGIN, timeout=45000)
+                        time.sleep(2.0)
+                        for btxt in ["Accepter tout", "Accept All", "Accepter", "Accept"]:
+                            try:
+                                ck = page_snap.locator(f"button:has-text('{btxt}')").first
+                                if ck.count() > 0 and ck.is_visible(): ck.click(); time.sleep(0.8)
+                            except Exception: pass
                         u_in = page_snap.locator("input[name='username'], input[name='accountIdentifier'], input[type='text'], input[type='email']").first
                         if u_in.count() > 0:
-                            etat_login = "Saisie identifiant..."
-                            u_in.fill(act["user"])
-                            time.sleep(0.5)
+                            etat_login = "Envoi identifiant..."
+                            u_in.fill(u_val)
+                            u_val = ""
+                            time.sleep(0.4)
                             page_snap.keyboard.press("Enter")
-                            time.sleep(3.0)
+                            time.sleep(2.5)
                         p_in = page_snap.locator("input[type='password']").first
                         if p_in.count() > 0:
-                            etat_login = "Saisie mot de passe..."
-                            p_in.fill(act["pass"])
-                            time.sleep(0.5)
+                            etat_login = "Envoi mot de passe..."
+                            p_in.fill(p_val)
+                            p_val = ""
+                            time.sleep(0.4)
                             page_snap.keyboard.press("Enter")
-                            etat_login = "Validation en cours..."
+                            etat_login = "Verification Snapchat..."
                             time.sleep(4.0)
+                        u_val, p_val = "", ""
+                        for _ in range(2):
+                            for btn_txt in ["Continuer", "Continue", "Suivant", "Next", "Pas maintenant", "Not now"]:
+                                try:
+                                    b = page_snap.locator(f"button:has-text('{btn_txt}')").first
+                                    if b.count() > 0 and b.is_visible(): b.click(); time.sleep(1.2)
+                                except Exception: pass
+                        if "https://snapchat.com" not in page_snap.url:
+                            try: page_snap.goto(SNAP_WEB, timeout=25000); time.sleep(2.5)
+                            except Exception: pass
                         if page_snap.locator('[role="listitem"]').count() > 0:
                             etat_login = "Connecte !"
                         else:
-                            txt_page = (page_snap.inner_text("body") or "").lower()
-                            if "captcha" in txt_page or "robot" in txt_page or "puzzle" in txt_page:
-                                etat_login = "Bloque par Captcha Snapchat"
-                            elif "incorrect" in txt_page or "wrong" in txt_page or "introuvable" in txt_page:
+                            titre = nettoyer(page_snap.title(), "")
+                            corps = nettoyer((page_snap.inner_text("body") or "")[:90], "")
+                            low = (titre + " " + corps).lower()
+                            if "captcha" in low or "robot" in low or "puzzle" in low or "arkose" in low:
+                                etat_login = "Captcha anti-robot affiche"
+                            elif "incorrect" in low or "wrong" in low or "introuvable" in low or "not found" in low:
                                 etat_login = "Identifiant ou mdp incorrect"
-                            elif "code" in txt_page or "verification" in txt_page or "two-factor" in txt_page or "approuvez" in txt_page:
-                                for em_txt in ["e-mail", "email", "adresse mail", "autre methode", "another way"]:
-                                    try:
-                                        eb = page_snap.locator(f"button:has-text('{em_txt}'), a:has-text('{em_txt}')").first
-                                        if eb.count() > 0 and eb.is_visible():
-                                            eb.click()
-                                            time.sleep(2.0)
-                                            break
-                                    except Exception:
-                                        pass
-                                etat_login = "Code 2FA envoye ! Entrez-le sur 3DS"
+                            elif "suspect" in low or "suspicious" in low or "email" in low or "code" in low:
+                                etat_login = "Verif. nouvel appareil (Code Email)"
                             else:
-                                etat_login = "En attente validation Snap..."
+                                etat_login = f"Etat Snap: {titre or corps[:32]}"
                     elif act["type"] == "code_2fa":
                         etat_login = "Verification du code..."
                         c_in = page_snap.locator("input[type='text'], input[type='tel'], input[type='number'], input[name*='code' i]").first
