@@ -12,7 +12,7 @@ chat_ouvert_id = -1
 est_connecte = False
 map_bytes_3ds = None
 dernier_chat_texte = "  Appuie sur [A] pour ouvrir la discussion."
-PUBLIC_URL = "https://onrender.com"
+PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://" + "snap3ds-shell" + ".onrender.com")
 
 def nettoyer_lettres(txt, fallback=""):
     if not txt: return fallback
