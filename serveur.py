@@ -276,21 +276,20 @@ def import_session():
 def login_3ds():
     global action_en_cours, etat_login
     u, pw = "", ""
-    if request.method == "POST":
-        raw = request.data.decode("utf-8", errors="ignore").strip()
-        if "\n" in raw:
-            u, pw = raw.split("\n", 1)
-        elif "|" in raw:
-            u, pw = raw.split("|", 1)
+    raw = request.get_data(as_text=True) or ""
+    if "\n" in raw:
+        u, pw = raw.split("\n", 1)
+    elif "|" in raw:
+        u, pw = raw.split("|", 1)
     if not u or not pw:
         u = request.args.get("u", "")
         pw = request.args.get("p", "")
     u, pw = u.strip(), pw.strip()
-    if len(u) > 0 and len(pw) > 0:
+    if u and pw:
         etat_login = "Identifiants recus..."
         action_en_cours = {"type": "login", "user": u, "pass": pw}
         return "OK", 200
-    return "CHAMPS_VIDES", 400
+    return f"BAD_REQ(len={len(raw)})", 400
 
 @app.route("/login_status")
 def login_status():
