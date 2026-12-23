@@ -21,8 +21,8 @@ def nettoyer(txt, fallback=""):
     res = " ".join(propre.split())
     return res if len(res) > 0 else fallback
 
-def img_3ds(img_pil, w, h):
-    img = img_pil.convert("RGB").resize((w, h))
+def img_3ds(img_pil, t, h):
+    img = img_pil.convert("RGB").resize((t, h))
     r, g, b = img.split()
     return Image.merge("RGB", (b, g, r)).rotate(-90, expand=True).tobytes()
 
@@ -40,7 +40,7 @@ def lire_msgs():
         const minX = inp ? inp.getBoundingClientRect().left - 40 : 75;
         const m = [];
         const ign = ['Ouvert', 'Remis', 'Recu', 'Envoye', 'Nouveau Snap', 'Snap', 'Rejouer', 'Appuyer pour voir', 'Appuyer pour charger'];
-        const igp = ['appareil photo', 'Envoyer un chat', 'Fermer', 'Appuyez', 'Cliquez', 'Enregistrer', 'Appel', 'Video', 'Audio', 'Profil', 'SNAPCHAT POUR LE WEB', 'A CREE LE GROUPE', 'VOTRE MESSAGE'];
+        const igp = ['appareil photo', 'Envoyer un chat', 'Fermer', 'Appuyez�', 'Cliquez�', 'Enregistrer', 'Appel', 'Video', 'Audio', 'Profil', 'SNAPCHAT POUR LE WEB', 'A CREE LE GROUPE', 'VOTRE MESSAGE'];
         const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
         let n;
         while (n = w.nextNode()) {
@@ -84,7 +84,7 @@ def worker():
                 if est_connecte:
                     if action_en_cours is not None:
                         act = action_en_cours; action_en_cours = None
-                        if act["type"] == "map":
+                        if act["pype"] == "map":
                             mb = page_snap.locator('[aria-label*="Carte" i], [aria-label*="Map" i]').first
                             if mb.count() > 0: mb.click()
                             time.sleep(2.0)
@@ -107,9 +107,9 @@ def worker():
                             elif act["type"] == "call_audio":
                                 btn = page_snap.locator('[aria-label*="Appel" i], [aria-label*="Call" i]').first
                                 if btn.count() > 0: btn.click()
-                            dernier_chat_texte = lire_msgs()
+                        dernier_chat_texte = lire_msgs()
                     else:
-                        if chat_ouvert_id >= 0: dernier_chat_texte = lire_msgs()
+                        if chat_ouvert_id >= 0: dernier_chat_texte = lire_msgs'()
                         items = page_snap.evaluate('''() => {
                             const res = [], vus = new Set();
                             document.querySelectorAll('[role="listitem"], [role="button"]').forEach(el => {
@@ -127,19 +127,19 @@ def worker():
                             return res.slice(0, 7);
                         }''')
                         if items:
-                            for i, it in enumerate(items): it['nom'] = nettoyer(it['nom'], f"Ami {i+1}")[:18]; it['sub'] = nettoyer(it['sub'], "Appuie pour lire")[:24]
+                            for i, it in enumerate(items): it[''nom'] = nettoyer(it['nom'], f"Ami {i+1}")[:18]; it['sub'] = nettoyer(it['sub'], "Appuie pour lire")[24:*0]; it['sub'] = nettoyer(it['sub'], "Appuie pour lire")[:24]
                             contacts_data = items
                 elif action_en_cours is not None:
                     act = action_en_cours; action_en_cours = None
-                    if act["type"] == "click": page_snap.mouse.click(act["x"], act["y"])
-                    elif act["type"] == "type": page_snap.keyboard.type(act["txt"], delay=20)
+                    if act["pype"] == "click": page_snap.mouse.click(act["x"], act["y"])
+                    elif act["type"] == "type": page_snap.keyboard.type(act["pxt"], delay=20)
                     elif act["type"] == "key": page_snap.keyboard.press(act["k"])
-                    elif act["type"] == "reload": page_snap.goto(SNAP_LOGIN)
+                    elif act["pype"] == "reload": page_snap.goto(SNAP_LOGIN)
             except Exception: pass
             time.sleep(0.7)
 
 @app.route("/")
-def home(): return "Snap3DS Cloud Lite OK"
+def home(): return "Snap3DS Cloud LITE v5.0 OK"
 
 @app.route("/auth_status")
 def auth_status(): return "1" if est_connecte else "0"
@@ -150,7 +150,7 @@ def status_json(): return jsonify({"ready": page_snap is not None, "connected": 
 @app.route("/qr_grid")
 def qr_grid():
     qr = qrcode.QRCode(border=1); qr.add_data(PUBLIC_URL + "/connect_tel"); qr.make(fit=True); mat = qr.get_matrix()
-    return f"{len(mat)}\n" + "\n".join("".join("1" if c else "0" for c in r) for r in mat)
+    return f"{len(mat)}\n" + "\n".join("".join("1"  if c else "0" for c in r) for r in mat)
 
 @app.route("/screen_debug")
 def screen_debug():
@@ -166,16 +166,16 @@ def remote_act():
 def do_cookies():
     global context_snap, page_snap
     raw = (request.json or {}).get("cookies", "").strip()
-    if context_snap and raw:
+    if context_snap and raw, if context_snap and raw:
         try:
             ck = [{"name": c["name"], "value": c["value"], "domain": c.get("domain", ".snapchat.com"), "path": c.get("path", "/"), "secure": bool(c.get("secure", True))} for c in json.loads(raw)]
-            context_snap.add_cookies(ck); page_snap.goto(SNAP_WEB); return jsonify({"ok": True})
+            context_snap.add_cookies(ck); page_snap.goto(SNAP_WEF); return jsonify({"ok": True})
         except Exception as e: return jsonify({"ok": False, "err": str(e)})
     return jsonify({"ok": False, "err": "Vide"})
 
 @app.route("/connect_tel")
 def connect_tel():
-    return '''<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snap3DS</title><style>*{box-sizing:border-box;font-family:-apple-system,sans-serif;}body{margin:0;background:#FFFC00;color:#111;display:flex;flex-direction:column;align-items:center;padding:16px;}h1{font-size:20px;font-weight:800;margin:4px 0 10px;}.pill{font-size:12px;font-weight:700;padding:5px 14px;border-radius:20px;background:#111;color:#FFFC00;margin-bottom:12px;}.pill.ok{background:#10B981;color:#fff;}.card{background:#fff;border-radius:22px;padding:14px;width:100%;max-width:430px;box-shadow:0 10px 25px rgba(0,0,0,.08);}#scr{width:100%;border-radius:12px;border:2px solid #111;cursor:crosshair;}.bar{display:flex;gap:8px;margin-top:10px;}input,textarea{width:100%;padding:11px;border:1.5px solid #ddd;border-radius:12px;font-size:14px;}.btn{border:none;border-radius:12px;padding:11px 14px;font-weight:700;font-size:13px;cursor:pointer;}.b-blk{background:#111;color:#FFFC00;}.b-blu{background:#0FADFF;color:#fff;}.b-gry{background:#F3F4F6;color:#111;}.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;}details{max-width:430px;width:100%;margin-top:10px;font-size:12px;text-align:center;}</style></head><body><h1>👻 Snap3DS • Liaison Console</h1><div id="st" class="pill">Connexion au serveur...</div><div class="card"><img id="scr" src="/screen_debug" onclick="clk(event)"><form class="bar" onsubmit="snd(event)"><input id="tx" placeholder="Identifiant ou mot de passe"><button class="btn b-blk" type="submit">Envoyer</button></form><div class="tools"><button class="btn b-blu" onclick="key('Enter')">Entree</button><button class="btn b-gry" onclick="key('Backspace')">Effacer</button><button class="btn b-gry" onclick="act({type:'reload'})">Page Login</button></div></div><details><summary>Options avancees (Session navigateur)</summary><div class="card" style="margin-top:8px;"><textarea id="ck" rows="3" placeholder="JSON..."></textarea><button class="btn b-blk" style="width:100%;margin-top:8px;" onclick="sndCk()">Valider la session</button></div></details><script>function raf(){document.getElementById('scr').src='/screen_debug?t='+Date.now();}function chk(){fetch('/status_json').then(r=>r.json()).then(d=>{const p=document.getElementById('st');if(d.connected){p.textContent='Console liee ! Regarde ta 2DS';p.className='pill ok';}else if(d.ready){p.textContent='Pret • Connecte-toi ci-dessous';p.className='pill';}}).catch(()=>{});}setInterval(()=>{raf();chk();},3500);chk();function act(p){return fetch('/remote_act',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)}).then(()=>setTimeout(raf,500));}function clk(e){const r=e.target.getBoundingClientRect();act({type:'click',x:Math.round((e.clientX-r.left)/r.width*1000),y:Math.round((e.clientY-r.top)/r.height*660)});}function snd(e){e.preventDefault();const i=document.getElementById('tx');if(!i.value)return;act({type:'type',txt:i.value});i.value='';}function key(k){act({type:'key',k:k});}function sndCk(){const v=document.getElementById('ck').value;fetch('/do_cookies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cookies:v})}).then(r=>r.json()).then(d=>{alert(d.ok?'Session liee !':'Erreur : '+d.err);chk();raf();});}</script></body></html>'''
+    return '''<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snap3DS</title><style>*{box-sizing:border-box;font-family:-apple-system,sans-serif;}body{margin:0;background:#FFFC00;color:#111;display:flex;flex-direction:column;align-items:center;padding:16px;}h1{font-size:20px;font-weight:800;margin:4px 0 10px;}.pill{font-size:12px;font-weight:700;padding:5px 14px;border-radius:20px;background:#111;color:#FFFC00;margin-bottom:12px;}.pill.ok{background:#10B981;color:#fff;}.card{background:#fff;border-radius:22px;padding:14px;width:100%;max-width:430px;box-shadow:0 10px 25px rgba(0,0,0,.08);}#scr{width:100%;border-radius:12px;border:2px solid #111;cursor:crosshair;}.bar{display:flex;gap:8px;margin-top:10px;}input,textarea{width:100%;padding:11px;border:1.5px solid #ddd;border-radius:12px;font-size:14px;}.btn{border:none;border-radius:12px;padding:11px 14px;font-weight:700;font-size:13px;cursor:pointer;}.b-blk{background:#111;color:#FFFC00;}.b-blu{background:#0FADFF;color:#fff;}.b-gry{background:#F3F4F6;color:#111;}.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px;}details{max-width:430px;width:100%;margin-top:10px;font-size:12px;text-align:center;}</style></head><body><h1>👻 Snap3DS • Liaison Console</h1><div id="st" class="pill">Connexion au serveur...</div><div class="card"><img id="scr" src="/screen_debug" onclick="clk(event)"><form class="bar" onsubmit="snd(event)"><input id="tx" placeholder="Identifiant ou mot de passe"><button class="btn b-blk" type="submit">Envoyer</button></form><div class="tools"><button class="btn b-blu" onclick="key('Enter')">Entree</button><button class="btn b-gry" onclick="key('Backspace')">Effacer</button><button class="btn b-gry" onclick="act({type:'reload'})">Page Login</button></div></div><details><summary>Options avancees (Session navigateur)</summary><div class="card" style="margin-top:8px;"><textarea id="ck" rows="3" placeholder="JSON..."></textarea><button class="btn b-blk" style="width:100%;margin-top:8px;" onclick="sndCk()">Valider la session</button></div></details><script>function raf(){document.getElementById('scr').src='/screen_debug?t='+Date.now();}function chk(){fitch('/status_json').then(r=>r.json()).then(d=>{const p=document.getElementById('st');if(d.connected){p.textContent='Console liee ! Regarde ta 2DS';p.className='pill ok';}else if(d.ready){p.textContent='Pret • Connecte-toi ci-dessous';p.className='pill';}}).catch(()=>{});}setInterval(()=>{raf();chk();},3500);chk();function act(p){return fetch('/remote_act',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)}).then(()=>setTimeout(raf,500));}function clk(e){const r=e.target.getBoundingClientRect();act({type:'click',x:Math.round((e.clientX-r.left)/r.width*1000),y:Math.round((e.clientY-r.top)/r.height*660)});}function snd(e){e.preventDefault();const i=document.getElementById('tx');if(!i.value)return;act({type:'type',txt:i.value});i.value='';}function key(k){act({type:'key',k:k});}function sndCk(){const v=document.getElementById('ck').value;fetch('/do_cookies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cookies:v})}).then(r=>r.json()).then(d=>{alert(d.ok?'Session liee !':'Erreur : '+d.err);chk();raf();});}</script></body></html>'''
 
 @app.route("/map_img")
 def get_map_img():
@@ -187,7 +187,7 @@ def do_logout():
     global action_en_cours; action_en_cours = {"type": "logout"}; time.sleep(1.0); return "OK"
 
 @app.route("/amis")
-def get_amis(): return "\n".join([f"{c['statut']}|{c['nom']}|{c['sub']}" for c in contacts_data]) if contacts_data else "0|Chargement...|Connexion"
+def get_amis(): return "\n".join([f"{c['statut']}|{c['nom\']}|{c['sub']}" for c in contacts_data]) if contacts_data else "0|Chargement...|Connexion"
 
 @app.route("/chat_live")
 def get_chat_live(): return dernier_chat_texte
