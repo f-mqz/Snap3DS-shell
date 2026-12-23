@@ -12,7 +12,7 @@ chat_ouvert_id = -1
 est_connecte = False
 map_bytes_3ds = None
 dernier_chat_texte = "  Appuie sur [A] pour ouvrir la discussion."
-PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", "https://onrender.com")
+PUBLIC_URL = "https://onrender.com"
 
 def nettoyer_lettres(txt, fallback=""):
     if not txt: return fallback
@@ -32,26 +32,20 @@ def lire_messages_actuels():
         const inp = document.querySelector('[role="textbox"], [contenteditable="true"], textarea');
         const minX = inp ? inp.getBoundingClientRect().left - 40 : 75;
         const m = [];
-        const ignoresExact = ['Ouvert', 'Remis', 'Recu', 'Envoye', 'Nouveau Snap', 'Snap', 'Rejouer', 'Appuyer pour voir', 'Appuyer pour charger'];
-        const ignoresPartiel = ['appareil photo', 'Envoyer un chat', 'Fermer', 'Appuyez', 'Cliquez', 'Enregistrer', 'Appel', 'Video', 'Audio', 'Profil', 'SNAPCHAT POUR LE WEB', 'A CREE LE GROUPE', 'VOTRE MESSAGE'];
-        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
-        let node;
-        while (node = walker.nextNode()) {
-            const t = (node.nodeValue || '').trim();
-            if (/^\\d{1,2}:\\d{2}$/.test(t)) continue;
-            if (ignoresExact.some(ex => t.toLowerCase() === ex.toLowerCase())) continue;
-            if (t.length > 0 && t.length < 500) {
-                const el = node.parentElement;
-                if (el) {
-                    const r = el.getBoundingClientRect();
-                    if (r.left >= minX && r.top > 85 && r.bottom < 665 && r.width > 0 && r.height > 0) {
-                        if (!ignoresPartiel.some(ig => t.toLowerCase().includes(ig.toLowerCase()))) {
-                            const st = window.getComputedStyle(el);
-                            const estAuteur = (t === 'MOI' || (st.textTransform === 'uppercase' && t.length < 25) || (parseInt(st.fontWeight) >= 600 && parseFloat(st.fontSize) <= 13 && t.length < 25));
-                            const val = estAuteur ? '@AUTEUR:' + t : t;
-                            if (m[m.length - 1] !== val) m.push(val);
-                        }
-                    }
+        const ign = ['Ouvert', 'Remis', 'Recu', 'Envoye', 'Nouveau Snap', 'Snap', 'Rejouer', 'Appuyer pour voir', 'Appuyer pour charger'];
+        const igp = ['appareil photo', 'Envoyer un chat', 'Fermer', 'Appuyez', 'Cliquez', 'Enregistrer', 'Appel', 'Video', 'Audio', 'Profil', 'SNAPCHAT POUR LE WEB', 'A CREE LE GROUPE', 'VOTRE MESSAGE'];
+        const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+        let n;
+        while (n = w.nextNode()) {
+            const t = (n.nodeValue || '').trim();
+            if (/^\\d{1,2}:\\d{2}$/.test(t) || ign.some(e => t.toLowerCase() === e.toLowerCase())) continue;
+            if (t.length > 0 && t.length < 500 && n.parentElement) {
+                const r = n.parentElement.getBoundingClientRect();
+                if (r.left >= minX && r.top > 85 && r.bottom < 665 && r.width > 0 && !igp.some(i => t.toLowerCase().includes(i.toLowerCase()))) {
+                    const st = window.getComputedStyle(n.parentElement);
+                    const isA = (t === 'MOI' || (st.textTransform === 'uppercase' && t.length < 25) || (parseInt(st.fontWeight) >= 600 && parseFloat(st.fontSize) <= 13 && t.length < 25));
+                    const val = isA ? '@AUTEUR:' + t : t;
+                    if (m[m.length - 1] !== val) m.push(val);
                 }
             }
         }
@@ -70,8 +64,7 @@ def lire_messages_actuels():
 def lancer_snapchat():
     global page_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds
     with sync_playwright() as p:
-        is_cloud = "RENDER" in os.environ
-        browser = p.chromium.launch_persistent_context(user_data_dir="./session_snap", headless=is_cloud, viewport={"width": 1280, "height": 800})
+        browser = p.chromium.launch_persistent_context(user_data_dir="./session_snap", headless=("RENDER" in os.environ), viewport={"width": 1280, "height": 800})
         page_snap = browser.pages[0]
         page_snap.goto("https://snapchat.com")
         while True:
@@ -88,28 +81,20 @@ def lancer_snapchat():
                             page_snap.context.clear_cookies()
                             page_snap.goto("https://snapchat.com")
                             est_connecte = False
-                        else:
-                            idx = act["id"]
-                            if idx < len(contacts_data):
-                                c = contacts_data[idx]
-                                est_reduite = page_snap.evaluate('''() => { const inp = document.querySelector('[role="textbox"], [contenteditable="true"], textarea'); return inp ? inp.getBoundingClientRect().left < 250 : false; }''')
-                                if est_reduite and chat_ouvert_id != idx:
-                                    page_snap.mouse.click(25, 175)
-                                    time.sleep(0.5)
-                                if chat_ouvert_id != idx:
-                                    page_snap.mouse.click(c['x'], c['y'])
-                                    chat_ouvert_id = idx
-                                    time.sleep(0.9)
-                                if act["type"] == "envoyer":
-                                    zone = page_snap.locator('[role="textbox"], [contenteditable="true"], textarea').last
-                                    if zone.count() > 0: zone.click(force=True)
-                                    else: page_snap.mouse.click(500, 765)
-                                    time.sleep(0.2)
-                                    page_snap.keyboard.type(act["msg"], delay=15)
-                                    time.sleep(0.2)
-                                    page_snap.keyboard.press("Enter")
-                                    time.sleep(0.6)
-                                dernier_chat_texte = lire_messages_actuels()
+                        elif act["id"] < len(contacts_data):
+                            c = contacts_data[act["id"]]
+                            if chat_ouvert_id != act["id"]:
+                                page_snap.mouse.click(c['x'], c['y'])
+                                chat_ouvert_id = act["id"]
+                                time.sleep(0.9)
+                            if act["type"] == "envoyer":
+                                z = page_snap.locator('[role="textbox"], [contenteditable="true"], textarea').last
+                                if z.count() > 0: z.click(force=True)
+                                time.sleep(0.2)
+                                page_snap.keyboard.type(act["msg"], delay=15)
+                                page_snap.keyboard.press("Enter")
+                                time.sleep(0.6)
+                            dernier_chat_texte = lire_messages_actuels()
                     else:
                         if chat_ouvert_id >= 0: dernier_chat_texte = lire_messages_actuels()
                         items = page_snap.evaluate('''() => {
@@ -117,20 +102,17 @@ def lancer_snapchat():
                             document.querySelectorAll('[role="listitem"], [role="button"]').forEach(el => {
                                 const r = el.getBoundingClientRect();
                                 if (r.left < 360 && r.width > 150 && r.top > 130 && r.top < 780 && r.height > 38 && r.height < 95) {
-                                    const fullTxt = el.innerText || '';
-                                    const lignes = fullTxt.split('\\n').map(s => s.trim()).filter(s => s.length > 0 && s !== 'Rechercher');
-                                    if (lignes.length > 0) {
-                                        const cle = Math.round(r.top / 10);
-                                        if (!vus.has(cle)) {
-                                            vus.add(cle);
-                                            res.push({ nom: lignes[0], nonLu: /nouveau|recu/i.test(fullTxt) ? 1 : 0, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) });
-                                        }
+                                    const txt = el.innerText || '';
+                                    const l = txt.split('\\n').map(s => s.trim()).filter(s => s.length > 0 && s !== 'Rechercher');
+                                    if (l.length > 0 && !vus.has(Math.round(r.top / 10))) {
+                                        vus.add(Math.round(r.top / 10));
+                                        res.push({ nom: l[0], nonLu: /nouveau|recu/i.test(txt) ? 1 : 0, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) });
                                     }
                                 }
                             });
                             return res.slice(0, 7);
                         }''')
-                        if items and len(items) > 0:
+                        if items:
                             for i, it in enumerate(items): it['nom'] = nettoyer_lettres(it['nom'], f"Ami {i+1}")[:20]
                             contacts_data = items
             except Exception:
@@ -138,7 +120,7 @@ def lancer_snapchat():
             time.sleep(0.8)
 
 @app.route("/")
-def home(): return "Snap3DS Cloud Server Actif 24/24 !"
+def home(): return "Snap3DS Cloud Actif !"
 
 @app.route("/auth_status")
 def auth_status(): return "1" if est_connecte else "0"
@@ -149,9 +131,7 @@ def qr_grid():
     qr.add_data(PUBLIC_URL + "/connect_tel")
     qr.make(fit=True)
     mat = qr.get_matrix()
-    size = len(mat)
-    rows = ["".join("1" if cell else "0" for cell in row) for row in mat]
-    return f"{size}\n" + "\n".join(rows)
+    return f"{len(mat)}\n" + "\n".join("".join("1" if c else "0" for c in r) for r in mat)
 
 @app.route("/map_img")
 def get_map_img():
@@ -169,41 +149,44 @@ def do_logout():
 
 @app.route("/connect_tel")
 def connect_tel():
-    return '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="background:#FFFC00;font-family:sans-serif;text-align:center;padding:30px;"><h2>Snap3DS - Connexion</h2><p>Connecte ton compte Snapchat pour le lier a ta 2DS :</p><form action="/do_login" method="POST"><input name="user" placeholder="Pseudo ou Email" style="padding:12px;width:85%;margin:6px;border-radius:10px;border:1px solid #ccc;"><br><input name="pwd" type="password" placeholder="Mot de passe" style="padding:12px;width:85%;margin:6px;border-radius:10px;border:1px solid #ccc;"><br><button type="submit" style="background:#000;color:#FFFC00;border:none;padding:14px 28px;border-radius:25px;margin-top:12px;font-weight:bold;font-size:16px;">Connecter ma 2DS</button></form></body></html>'
+    return '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="background:#FFFC00;font-family:sans-serif;text-align:center;padding:30px;"><h2>Snap3DS</h2><form action="/do_login" method="POST"><input name="user" placeholder="Pseudo ou Email" style="padding:12px;width:85%;margin:6px;"><br><input name="pwd" type="password" placeholder="Mot de passe" style="padding:12px;width:85%;margin:6px;"><br><button type="submit" style="background:#000;color:#FFFC00;padding:14px 28px;border-radius:25px;margin-top:12px;font-weight:bold;">Connecter ma 2DS</button></form></body></html>'
 
 @app.route("/do_login", methods=["POST"])
 def do_login():
     global page_snap
-    u = request.form.get("user", "")
-    p = request.form.get("pwd", "")
+    u, p = request.form.get("user", ""), request.form.get("pwd", "")
     if page_snap and u and p:
         try:
             page_snap.goto("https://snapchat.com")
             time.sleep(2)
             page_snap.locator('input[name="accountIdentifier"], input[type="text"]').first.fill(u)
-Utilisez le code avec précaution.
-page_snap.keyboard.press("Enter")
-time.sleep(2)
-page_snap.locator('input[type="password"]').first.fill(p)
-page_snap.keyboard.press("Enter")
-except Exception:
-pass
-return "Identifiants envoyes ! Valide la notification sur ton telephone si demandee, puis regarde ta 2DS."
+            page_snap.keyboard.press("Enter")
+            time.sleep(2)
+            page_snap.locator('input[type="password"]').first.fill(p)
+            page_snap.keyboard.press("Enter")
+        except Exception:
+            pass
+    return "Identifiants envoyes ! Regarde ta 2DS."
+
 @app.route("/amis")
 def get_amis(): return "\n".join([f"{c['nonLu']}|{c['nom']}" for c in contacts_data]) if contacts_data else "0|Chargement..."
+
 @app.route("/chat_live")
 def get_chat_live(): return dernier_chat_texte
+
 @app.route("/ouvrir")
 def ouvrir_chat():
-global action_en_cours, dernier_chat_texte
-action_en_cours = {"type": "ouvrir", "id": int(request.args.get("id", "0"))}
-time.sleep(1.2)
-return dernier_chat_texte
+    global action_en_cours, dernier_chat_texte
+    action_en_cours = {"type": "ouvrir", "id": int(request.args.get("id", "0"))}
+    time.sleep(1.2)
+    return dernier_chat_texte
+
 @app.route("/envoyer", methods=["POST"])
 def envoyer_msg():
-global action_en_cours
-action_en_cours = {"type": "envoyer", "id": int(request.args.get("id", "0")), "msg": request.data.decode("utf-8", errors="ignore").strip()}
-time.sleep(1.4)
-return "OK"
+    global action_en_cours
+    action_en_cours = {"type": "envoyer", "id": int(request.args.get("id", "0")), "msg": request.data.decode("utf-8", errors="ignore").strip()}
+    time.sleep(1.4)
+    return "OK"
+
 threading.Thread(target=lancer_snapchat, daemon=True).start()
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
