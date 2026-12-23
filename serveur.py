@@ -74,7 +74,7 @@ def worker():
     time.sleep(3)
     os.makedirs("./uploads", exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-zygote", "--single-process", "--disable-blink-features=AutomationControlled", "--js-flags=--max-old-space-size=256"])
+        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-zygote", "--single-process", "--disable-blink-features=AutomationControlled", "--js-flags=--max-old-space-size=192", "--renderer-process-limit=1", "--disk-cache-size=1", "--media-cache-size=1", "--disable-extensions", "--disable-background-networking", "--disable-default-apps", "--disable-sync", "--no-first-run"])
         context_snap = browser.new_context(viewport={"width": 1000, "height": 660}, user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         page_snap = context_snap.new_page()
         context_snap.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
@@ -87,7 +87,7 @@ def worker():
             except Exception:
                 page_snap.goto(SNAP_LOGIN, timeout=60000)
         else:
-            try: page_snap.goto(SNAP_LOGIN, timeout=60000)
+            try: page_snap.goto("about:blank")
             except Exception: pass
         while True:
             try:
