@@ -10,9 +10,9 @@ chat_ouvert_id, est_connecte = -1, False
 dernier_chat_texte = "  Appuie sur [A] pour ouvrir la discussion."
 
 P = "ht" + "tps://"
-SNAP_WEB = P + "web." + "snapchat.com"
-SNAP_LOGIN = P + "accounts." + "https://snapchat.com" + SNAP_WEB
-PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", P + "snap3ds-shell" + ".onrender.com")
+SNAP_WEB = P + "web" + "." + "snapchat" + "." + "com"
+SNAP_LOGIN = P + "accounts" + "." + "snapchat" + "." + "com/accounts/login?continue=" + SNAP_WEB
+PUBLIC_URL = os.environ.get("RENDER_EXTERNAL_URL", P + "snap3ds-shell" + "." + "onrender" + "." + "com")
 
 def nettoyer(txt, fallback=""):
     if not txt: return fallback
@@ -170,7 +170,7 @@ def upload_media():
 
 @app.route("/call")
 def trigger_call():
-    global action_en_cours; action_en_cours = {"type": "call_" + request.args.get("mode", "audio"), "id": int(request.args.get("id", "0"))}; time.sleep(1.0); return "OK"
 
+global action_en_cours; action_en_cours = {"type": "call_" + request.args.get("mode", "audio"), "id": int(request.args.get("id", "0"))}; time.sleep(1.0); return "OK"
 threading.Thread(target=worker, daemon=True).start()
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
