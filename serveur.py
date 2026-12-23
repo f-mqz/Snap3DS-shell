@@ -64,16 +64,18 @@ def lire_msgs():
 
 def worker():
     global page_snap, context_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds
+    time.sleep(3)
     os.makedirs("./uploads", exist_ok=True)
     with sync_playwright() as p:
-        context_snap = p.chromium.launch_persistent_context(
-            user_data_dir="./session_snap",
+        browser = p.chromium.launch(
             headless=True,
+            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--disable-extensions", "--js-flags=--max-old-space-size=256"]
+        )
+        context_snap = browser.new_context(
             viewport={"width": 1024, "height": 680},
-            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--disable-software-rasterizer", "--no-zygote", "--single-process"],
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         )
-        page_snap = context_snap.pages[0]
+        page_snap = context_snap.new_page()
         try: page_snap.goto(SNAP_WEB, timeout=60000)
         except Exception: pass
         while True:
@@ -133,10 +135,10 @@ def worker():
                     elif act["type"] == "type": page_snap.keyboard.type(act["txt"], delay=20); page_snap.keyboard.press("Enter")
                     elif act["type"] == "reload": page_snap.goto(SNAP_LOGIN)
             except Exception: pass
-            time.sleep(0.6)
+            time.sleep(0.8)
 
 @app.route("/")
-def home(): return "Snap3DS Cloud Low-RAM OK"
+def home(): return "Snap3DS Cloud v4.4 Stable OK"
 
 @app.route("/auth_status")
 def auth_status(): return "1" if est_connecte else "0"
@@ -148,7 +150,7 @@ def qr_grid():
 
 @app.route("/screen_debug")
 def screen_debug():
-    try: return Response(page_snap.screenshot(type="jpeg", quality=60), mimetype="image/jpeg") if page_snap else ("Attente...", 503)
+    try: return Response(page_snap.screenshot(type="jpeg", quality=55), mimetype="image/jpeg") if page_snap else ("Demarrage du navigateur...", 503)
     except Exception: return ("Chargement...", 503)
 
 @app.route("/remote_click")
@@ -165,7 +167,7 @@ def remote_reload():
 
 @app.route("/connect_tel")
 def connect_tel():
-    return '''<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snap3DS</title><style>body{margin:0;background:#FFFC00;font-family:sans-serif;text-align:center;padding:12px;}.card{background:#fff;border-radius:20px;padding:12px;max-width:420px;margin:8px auto;}img{width:100%;border-radius:10px;border:2px solid #000;}input{width:64%;padding:10px;border-radius:12px;border:1px solid #ccc;}button{background:#000;color:#FFFC00;border:none;padding:10px 14px;border-radius:16px;font-weight:bold;}</style></head><body><h3>👻 Snap3DS • Ecran Distant</h3><div class="card"><img id="scr" src="/screen_debug" onclick="clk(event)"><form onsubmit="snd(event)" style="margin-top:8px;"><input id="tx" placeholder="Identifiant ou mot de passe"><button type="submit">Valider</button></form><p><button style="background:#0FADFF;color:#fff;" onclick="raf()">Actualiser</button> <button style="background:#F23C57;color:#fff;" onclick="fetch('/remote_reload').then(raf)">Page Login</button></p></div><script>function raf(){document.getElementById('scr').src='/screen_debug?t='+Date.now();}setInterval(raf,4000);function clk(e){const r=e.target.getBoundingClientRect();fetch('/remote_click?x='+Math.round((e.clientX-r.left)/r.width*1024)+'&y='+Math.round((e.clientY-r.top)/r.height*680)).then(()=>setTimeout(raf,600));}function snd(e){e.preventDefault();const f=new FormData();f.append('txt',document.getElementById('tx').value);fetch('/remote_type',{method:'POST',body:f}).then(()=>{document.getElementById('tx').value='';setTimeout(raf,800);});}</script></body></html>'''
+    return '''<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snap3DS</title><style>body{margin:0;background:#FFFC00;font-family:sans-serif;text-align:center;padding:12px;}.card{background:#fff;border-radius:20px;padding:12px;max-width:420px;margin:8px auto;}img{width:100%;border-radius:10px;border:2px solid #000;}input{width:64%;padding:10px;border-radius:12px;border:1px solid #ccc;}button{background:#000;color:#FFFC00;border:none;padding:10px 14px;border-radius:16px;font-weight:bold;}</style></head><body><h3>👻 Snap3DS • Cloud 24/24</h3><div class="card"><img id="scr" src="/screen_debug" onclick="clk(event)"><form onsubmit="snd(event)" style="margin-top:8px;"><input id="tx" placeholder="Identifiant ou mot de passe"><button type="submit">Valider</button></form><p><button style="background:#0FADFF;color:#fff;" onclick="raf()">Actualiser</button> <button style="background:#F23C57;color:#fff;" onclick="fetch('/remote_reload').then(raf)">Page Login</button></p></div><script>function raf(){document.getElementById('scr').src='/screen_debug?t='+Date.now();}setInterval(raf,4500);function clk(e){const r=e.target.getBoundingClientRect();fetch('/remote_click?x='+Math.round((e.clientX-r.left)/r.width*1024)+'&y='+Math.round((e.clientY-r.top)/r.height*680)).then(()=>setTimeout(raf,600));}function snd(e){e.preventDefault();const f=new FormData();f.append('txt',document.getElementById('tx').value);fetch('/remote_type',{method:'POST',body:f}).then(()=>{document.getElementById('tx').value='';setTimeout(raf,800);});}</script></body></html>'''
 
 @app.route("/map_img")
 def get_map_img():
@@ -202,5 +204,5 @@ def trigger_call():
     global action_en_cours; action_en_cours = {"type": "call_" + request.args.get("mode", "audio"), "id": int(request.args.get("id", "0"))}; time.sleep(1.0); return "OK"
 
 threading.Thread(target=worker, daemon=True).start()
-app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
 
+app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
