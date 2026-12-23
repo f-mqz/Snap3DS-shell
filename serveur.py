@@ -73,10 +73,11 @@ def worker():
     time.sleep(3)
     os.makedirs("./uploads", exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-zygote", "--single-process"])
+        browser = p.chromium.launch(headless=True, args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--no-zygote", "--single-process", "--disable-blink-features=AutomationControlled", "--js-flags=--max-old-space-size=256"])
         context_snap = browser.new_context(viewport={"width": 1000, "height": 660}, user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         page_snap = context_snap.new_page()
-        try: page_snap.goto(SNAP_WEB, timeout=60000)
+        context_snap.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+        try: page_snap.goto(SNAP_LOGIN, timeout=60000)
         except Exception: pass
         while True:
             try:
@@ -135,6 +136,11 @@ def worker():
                     elif act["type"] == "type": page_snap.keyboard.type(act["txt"], delay=20)
                     elif act["type"] == "key": page_snap.keyboard.press(act["k"])
                     elif act["type"] == "reload": page_snap.goto(SNAP_LOGIN)
+                    elif act["type"] == "load_session" and os.path.exists("./session_snap.json"):
+                        with open("./session_snap.json", "r", encoding="utf-8") as f:
+                            st = json.load(f)
+                        if "cookies" in st: context_snap.add_cookies(st["cookies"])
+                        page_snap.goto(SNAP_WEB, timeout=60000)
             except Exception: pass
             time.sleep(0.7)
 
@@ -210,6 +216,15 @@ def upload_media():
 @app.route("/call")
 def trigger_call():
     global action_en_cours; action_en_cours = {"type": "call_" + request.args.get("mode", "audio"), "id": int(request.args.get("id", "0"))}; time.sleep(1.0); return "OK"
+
+
+@app.route("/import_session", methods=["POST"])
+def import_session():
+    global action_en_cours
+    with open("./session_snap.json", "w", encoding="utf-8") as f:
+        f.write(request.data.decode("utf-8"))
+    action_en_cours = {"type": "load_session"}
+    return "SESSION_OK"
 
 threading.Thread(target=worker, daemon=True).start()
 app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
