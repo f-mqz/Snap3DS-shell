@@ -64,7 +64,7 @@ def worker():
     global page_snap, context_snap, contacts_data, action_en_cours, chat_ouvert_id, dernier_chat_texte, est_connecte, map_bytes_3ds
     os.makedirs("./uploads", exist_ok=True)
     with sync_playwright() as p:
-        context_snap = p.chromium.launch_persistent_context(user_data_dir="./session_snap", headless=("RENDER" in os.environ), viewport={"width": 1280, "height": 800}, permissions=["camera", "microphone", "geolocation"])
+        context_snap = p.chromium.launch_persistent_context(user_data_dir="./session_snap", headless=("RENDER" in os.environ), viewport={"width": 1280, "height": 800}, permissions=["camera", "microphone", "geolocation"], user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
         page_snap = context_snap.pages[0]
         page_snap.goto(SNAP_WEB)
         while True:
@@ -139,7 +139,7 @@ def worker():
             time.sleep(0.8)
 
 @app.route("/")
-def home(): return "Snap3DS Cloud v4.0 OK"
+def home(): return "Snap3DS Cloud v4.1 Actif !"
 
 @app.route("/auth_status")
 def auth_status(): return "1" if est_connecte else "0"
@@ -172,7 +172,46 @@ def do_logout():
 
 @app.route("/connect_tel")
 def connect_tel():
-    return '<html><body style="background:#FFFC00;font-family:sans-serif;text-align:center;padding:20px;"><h2>Snap3DS</h2><form action="/do_cookies" method="POST"><textarea name="cookies" rows="4" style="width:90%"></textarea><br><button type="submit">Connecter via Cookies</button></form><hr><form action="/do_login" method="POST"><input name="user" placeholder="Pseudo"><br><input name="pwd" type="password" placeholder="Mot de passe"><br><button type="submit">Connexion Directe</button></form><p><a href="/screen_debug">Capture serveur</a></p></body></html>'
+    return '''<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Snap3DS</title>
+    <style>
+    body{margin:0;background:#FFFC00;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#16161A;display:flex;flex-direction:column;align-items:center;padding:24px 16px;}
+    .logo{width:64px;height:64px;background:#fff;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:34px;box-shadow:0 8px 20px rgba(0,0,0,0.08);margin-bottom:12px;}
+    h1{font-size:22px;margin:0 0 6px;font-weight:800;}
+    p.sub{margin:0 0 20px;font-size:14px;color:#444;text-align:center;}
+    .card{background:#fff;border-radius:24px;padding:20px;width:100%;max-width:380px;box-shadow:0 10px 25px rgba(0,0,0,0.07);margin-bottom:16px;box-sizing:border-box;}
+    .badge{display:inline-block;background:#0FADFF;color:#fff;font-size:11px;font-weight:700;padding:4px 10px;border-radius:12px;margin-bottom:8px;text-transform:uppercase;}
+    textarea,input{width:100%;box-sizing:border-box;border:1.5px solid #E5E7EB;border-radius:14px;padding:12px;font-size:14px;margin-top:8px;outline:none;}
+    textarea:focus,input:focus{border-color:#0FADFF;}
+    .btn{width:100%;border:none;border-radius:24px;padding:14px;font-size:15px;font-weight:700;cursor:pointer;margin-top:12px;transition:transform 0.1s;}
+    .btn:active{transform:scale(0.98);}
+    .btn-dark{background:#16161A;color:#FFFC00;}
+    .btn-blue{background:#0FADFF;color:#fff;}
+    .btn-paste{background:#F3F4F6;color:#16161A;padding:10px;font-size:13px;margin-top:8px;}
+    .steps{text-align:left;font-size:13px;color:#555;line-height:1.5;margin:8px 0;}
+    .debug{color:#16161A;font-size:13px;font-weight:600;text-decoration:none;background:rgba(255,255,255,0.6);padding:10px 18px;border-radius:20px;}
+    </style></head><body>
+    <div class="logo">👻</div>
+    <h1>Snap3DS Cloud</h1>
+    <p class="sub">Lie ton compte Snapchat a ta Nintendo Old 2DS</p>
+    <div class="card">
+      <span class="badge">Recommande • Sans blocage</span>
+      <div class="steps"><b>1.</b> Ouvre <b>https://snapchat.com</b> sur ton PC.<br><b>2.</b> Clique sur l'extension <b>Cookie-Editor</b> &rarr; <b>Export</b>.<br><b>3.</b> Colle le resultat ci-dessous :</div>
+      <form action="/do_cookies" method="POST">
+        <textarea id="ck" name="cookies" rows="3" placeholder='[{"name":"sc-a-session",...}]'></textarea>
+        <button type="button" class="btn btn-paste" onclick="navigator.clipboard.readText().then(t=>document.getElementById('ck').value=t)">📋 Coller depuis le presse-papier</button>
+        <button type="submit" class="btn btn-dark">Connecter ma 2DS</button>
+      </form>
+    </div>
+    <div class="card">
+      <span class="badge" style="background:#F23C57;">Alternative</span>
+      <form action="/do_login" method="POST">
+        <input name="user" placeholder="Pseudo ou adresse e-mail">
+        <input name="pwd" type="password" placeholder="Mot de passe">
+        <button type="submit" class="btn btn-blue">Connexion par identifiants</button>
+      </form>
+    </div>
+    <a class="debug" href="/screen_debug" target="_blank">👁️ Voir l'ecran du serveur en direct</a>
+    </body></html>'''
 
 @app.route("/do_cookies", methods=["POST"])
 def do_cookies():
@@ -183,10 +222,10 @@ def do_cookies():
             ck = [{"name": c["name"], "value": c["value"], "domain": c.get("domain", ".snapchat.com"), "path": c.get("path", "/"), "secure": bool(c.get("secure", True))} for c in json.loads(raw)]
             context_snap.add_cookies(ck)
             page_snap.goto(SNAP_WEB)
-            return "Cookies injectes ! Regarde ta 2DS."
+            return '<body style="background:#FFFC00;font-family:sans-serif;text-align:center;padding:50px;"><h1>✅ C\'est tout bon !</h1><p>Regarde l\'ecran de ta Old 2DS, tes discussions arrivent dans 5 secondes.</p></body>'
         except Exception as e:
-            return f"Erreur : {e}"
-    return "Vide."
+            return f"Erreur JSON : {e}"
+    return "Aucun cookie recu."
 
 @app.route("/do_login", methods=["POST"])
 def do_login():
@@ -203,7 +242,7 @@ def do_login():
             page_snap.keyboard.press("Enter")
         except Exception:
             pass
-    return "Envoye ! Voir /screen_debug"
+    return '<body style="background:#FFFC00;font-family:sans-serif;text-align:center;padding:50px;"><h2>Identifiants envoyes !</h2><p><a href="/screen_debug">Clique ici pour voir l\'ecran du serveur</a> (validation ou captcha).</p></body>'
 
 @app.route("/amis")
 def get_amis(): return "\n".join([f"{c['statut']}|{c['nom']}|{c['sub']}" for c in contacts_data]) if contacts_data else "0|Chargement...|Connexion"
